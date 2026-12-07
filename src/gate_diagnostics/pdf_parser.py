@@ -294,8 +294,8 @@ def _extract_tables_from_pdf(pdf: pdfplumber.PDF) -> pd.DataFrame | None:
                     continue
                 candidate_header = [c.lower() for c in cleaned_rows[0]]
                 header_text = " ".join(candidate_header)
-                # Skip subject-summary tables (e.g. ExamGOAL SUBJECT | SCORE | ATTEMPTED | ACCURACY | TIME)
-                if "subject" in header_text and "attempted" in header_text and "accuracy" in header_text:
+                # Skip summary tables (e.g. ExamGOAL SUBJECT/TYPE | SCORE | ATTEMPTED | ACCURACY | TIME)
+                if "attempted" in header_text and "accuracy" in header_text:
                     continue
                 looks_like_mock_table = any(
                     token in header_text
@@ -414,7 +414,46 @@ def _parse_mmss_to_sec(clock_str: str) -> float:
     return 0.0
 
 
-def _try_parse_summary_report_pdf(full_text: str) -> tuple[pd.DataFrame, list[str]] | None:
+def _extract_summary_table_lines(pdf: pdfplumber.PDF) -> list[str]:
+    """Extract space-joined rows from any ExamGOAL-style summary tables across pages."""
+    summary_lines: list[str] = []
+    strategies = [
+        None,
+        {"vertical_strategy": "text", "horizontal_strategy": "lines"},
+    ]
+    for page in pdf.pages:
+        for settings in strategies:
+            tables = (
+                page.extract_tables(table_settings=settings)
+                if settings is not None
+                else page.extract_tables()
+            )
+            for table in tables or []:
+                for row in table:
+                    if not row:
+                        continue
+                    cells = [str(cell or "").replace("\n", " ").strip() for cell in row]
+                    non_empty = [c for c in cells if c]
+                    if len(non_empty) >= 4:
+                        summary_lines.append(" ".join(non_empty))
+    return summary_lines
+
+
+def _extract_subject_label_before(prefix_text: str) -> str:
+    """Clean trailing header/footer tokens before a matched summary metrics row."""
+    cleaned = re.sub(
+        r".*?(?:Subject-wise performance|SUBJECT\s+SCORE\s+ATTEMPTED\s+ACCURACY\s+TIME|TYPE\s+SCORE\s+ATTEMPTED\s+ACCURACY\s+TIME|Keep practising.*?Google Play)",
+        "",
+        prefix_text,
+        flags=re.IGNORECASE,
+    ).strip()
+    return cleaned
+
+
+def _try_parse_summary_report_pdf(
+    full_text: str,
+    extra_table_lines: list[str] | None = None,
+) -> tuple[pd.DataFrame, list[str]] | None:
     """Parse ExamGOAL / subject-wise GATE summary report PDFs into question-level rows."""
     row_re = re.compile(
         r"([+-]?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s+"
@@ -423,19 +462,23 @@ def _try_parse_summary_report_pdf(full_text: str) -> tuple[pd.DataFrame, list[st
         r"((?:\d+:)?\d+:\d+)\s*/\s*((?:\d+:)?\d+:\d+)"
     )
 
-    lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
-    subject_rows: list[dict[str, object]] = []
     qtype_labels = {"single correct mcq", "numerical", "msq", "multiple select", "nat", "mcq"}
+    subject_rows: list[dict[str, object]] = []
+    seen_subjects: set[str] = set()
 
-    for idx, line in enumerate(lines):
-        m = row_re.search(line)
-        if not m:
-            continue
-        label = line[: m.start()].strip()
-        if not label and idx > 0:
-            label = lines[idx - 1].strip()
-        if not label or label.lower() in qtype_labels or "subject" in label.lower():
-            continue
+    def _add_match(label: str, m: re.Match[str]) -> None:
+        clean_label = label.strip(" :-|")
+        low = clean_label.lower()
+        if (
+            not clean_label
+            or low in qtype_labels
+            or "subject" in low
+            or "single correct" in low
+            or "numerical" in low
+            or low in seen_subjects
+        ):
+            return
+        seen_subjects.add(low)
 
         score_got = float(m.group(1))
         score_max = float(m.group(2))
@@ -451,8 +494,8 @@ def _try_parse_summary_report_pdf(full_text: str) -> tuple[pd.DataFrame, list[st
 
         subject_rows.append(
             {
-                "raw_subject": label,
-                "subject": _canonical_subject(label),
+                "raw_subject": clean_label,
+                "subject": _canonical_subject(clean_label),
                 "score_got": score_got,
                 "score_max": score_max,
                 "attempted": attempted,
@@ -466,6 +509,48 @@ def _try_parse_summary_report_pdf(full_text: str) -> tuple[pd.DataFrame, list[st
                 "min_neg_thirds": (round((-score_got) * 3) % 3) if wrong > 0 else 0,
             }
         )
+
+    # Pass 1: table rows extracted by pdfplumber + line-by-line text
+    candidate_lines = list(extra_table_lines or []) + [
+        ln.strip() for ln in full_text.splitlines() if ln.strip()
+    ]
+    for idx, line in enumerate(candidate_lines):
+        m = row_re.search(line)
+        if not m:
+            continue
+        label = line[: m.start()].strip()
+        if not label and idx > 0:
+            label = candidate_lines[idx - 1].strip()
+        _add_match(label, m)
+
+    # Pass 2: flattened whitespace fallback (handles cells/progress-bars split across lines)
+    if len(subject_rows) < 2:
+        flat_text = re.sub(r"\s+", " ", full_text)
+        last_end = 0
+        for m in row_re.finditer(flat_text):
+            prefix = flat_text[last_end : m.start()]
+            label = _extract_subject_label_before(prefix)
+            _add_match(label, m)
+            last_end = m.end()
+
+    # Pass 3: score/max placed slightly higher than Subject + attempted/total + acc% + time
+    if len(subject_rows) < 2:
+        flat_text = re.sub(r"\s+", " ", full_text)
+        split_re = re.compile(
+            r"([+-]?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s+"
+            r"([A-Za-z][A-Za-z &/\-]{2,45}?)\s+"
+            r"(\d+)\s*/\s*(\d+)\s+"
+            r"(\d+(?:\.\d+)?)%\s+"
+            r"((?:\d+:)?\d+:\d+)\s*/\s*((?:\d+:)?\d+:\d+)"
+        )
+        for sm in split_re.finditer(flat_text):
+            reordered = (
+                f"{sm.group(1)}/{sm.group(2)} {sm.group(4)}/{sm.group(5)} "
+                f"{sm.group(6)}% {sm.group(7)}/{sm.group(8)}"
+            )
+            rm = row_re.match(reordered)
+            if rm:
+                _add_match(sm.group(3), rm)
 
     if len(subject_rows) < 2:
         return None
@@ -604,20 +689,34 @@ def parse_mock_pdf(file_bytes: bytes) -> tuple[pd.DataFrame, list[str]]:
         if table_df is not None:
             return normalize_attempts_dataframe(table_df)
 
+        summary_table_lines = _extract_summary_table_lines(pdf)
+
         page_texts: list[str] = []
+        layout_texts: list[str] = []
         for page in pdf.pages:
             txt = page.extract_text() or ""
             if txt.strip():
                 page_texts.append(txt)
+            ltxt = page.extract_text(layout=True) or ""
+            if ltxt.strip():
+                layout_texts.append(ltxt)
 
-    if not page_texts:
+    if not page_texts and not summary_table_lines:
         raise ValueError(
             "This PDF contains no extractable text (it appears to be a scanned image). "
             "Please export a text-based PDF or upload a CSV file."
         )
 
     combined_text = "\n".join(page_texts)
-    summary_result = _try_parse_summary_report_pdf(combined_text)
+    layout_combined = "\n".join(layout_texts)
+
+    summary_result = _try_parse_summary_report_pdf(
+        layout_combined or combined_text, extra_table_lines=summary_table_lines
+    )
+    if summary_result is None and layout_combined and layout_combined != combined_text:
+        summary_result = _try_parse_summary_report_pdf(
+            combined_text, extra_table_lines=summary_table_lines
+        )
     if summary_result is not None:
         return summary_result
 

@@ -180,3 +180,63 @@ def test_examgoal_summary_report_pdf_exact_score(tmp_path: Path) -> None:
     assert diag["wrong_count"] == 10
     assert any("Time Leak Alert" in r for r in diag["action_rules"])
 
+
+def test_examgoal_table_and_split_lines_pdf() -> None:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=9)
+    pdf.cell(0, 6, "ExamGOAL PYQ TEST REPORT - Score 55.67/100 (-2.33 negative marking)", new_x="LMARGIN", new_y="NEXT")
+
+    # Simulate bordered table like ExamGOAL where columns extract via pdfplumber.extract_tables()
+    rows = [
+        ["SUBJECT", "SCORE", "ATTEMPTED", "ACCURACY", "TIME"],
+        ["Theory of Computation", "5/9", "6/6", "66.7%", "18:22/16:12"],
+        ["Operating Systems", "7/9", "4/5", "100%", "22:27/16:12"],
+        ["Algorithms", "4/10", "5/6", "60%", "10:05/18:00"],
+        ["Digital Logic", "3.33/7", "4/5", "75%", "8:36/12:36"],
+        ["Database Management System", "5/5", "4/4", "100%", "8:48/9:00"],
+        ["Data Structures", "2.67/6", "3/4", "66.7%", "10:17/10:48"],
+        ["Computer Networks", "2.67/10", "5/6", "40%", "15:09/18:00"],
+        ["Compiler Design", "4/5", "3/3", "66.7%", "6:40/9:00"],
+        ["General Aptitude", "10/15", "6/10", "100%", "18:30/27:00"],
+        ["Discrete Mathematics", "4/13", "3/9", "100%", "7:04/23:24"],
+        ["Programming Languages", "3/6", "2/4", "100%", "5:28/10:48"],
+        ["Computer Organization", "5/5", "3/3", "100%", "5:32/9:00"],
+    ]
+    widths = [58, 22, 26, 24, 34]
+    for r in rows:
+        for val, w in zip(r, widths):
+            pdf.cell(w, 6, val, border=1)
+        pdf.ln()
+
+    parsed_df, _ = load_uploaded_mock_file("examgoal_table.pdf", bytes(pdf.output()))
+    assert len(parsed_df) == 65
+    assert round(float(parsed_df["marks_awarded"].sum()), 2) == 55.67
+
+
+def test_examgoal_offset_score_above_subject_pdf() -> None:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=9)
+    lines = [
+        "ExamGOAL PYQ TEST REPORT 55.67/100 -2.33 negative marking",
+        "5/9",
+        "Theory of Computation 6/6 66.7% 18:22/16:12",
+        "7/9",
+        "Operating Systems 4/5 100% 22:27/16:12",
+        "3.33/7",
+        "Digital Logic 4/5 75% 8:36/12:36",
+    ]
+    for ln in lines:
+        pdf.cell(0, 6, ln, new_x="LMARGIN", new_y="NEXT")
+
+    parsed_df, _ = load_uploaded_mock_file("examgoal_offset.pdf", bytes(pdf.output()))
+    assert len(parsed_df) == 16
+    assert round(float(parsed_df["marks_awarded"].sum()), 2) == 15.33
+
+
+
