@@ -258,15 +258,20 @@ if view == "Mock autopsy":
 
                 st.echarts_chart(
                     {
-                        "legend": {},
+                        "legend": {"top": 0, "left": "center"},
                         "tooltip": {"trigger": "axis"},
                         "dataset": {"source": wide_trig},
                         "xAxis": {
                             "type": "category",
-                            "axisLabel": {"interval": 0, "rotate": 15},
+                            "axisLabel": {"interval": 0, "rotate": 15, "margin": 10},
                         },
-                        "yAxis": {"type": "value", "name": "Marks lost"},
-                        "grid": {"containLabel": True, "left": 12, "right": 16, "top": 36, "bottom": 12},
+                        "yAxis": {
+                            "type": "value",
+                            "name": "Marks lost",
+                            "nameLocation": "middle",
+                            "nameGap": 38,
+                        },
+                        "grid": {"containLabel": True, "left": 48, "right": 16, "top": 52, "bottom": 12},
                         "series": [
                             {
                                 "type": "bar",
@@ -278,7 +283,7 @@ if view == "Mock autopsy":
                             for subj_name in subj_cols
                         ],
                     },
-                    height=280,
+                    height=300,
                     alt="Stacked vertical bar chart showing marks lost per execution risk trigger broken down by subject",
                 )
                 st.dataframe(
@@ -286,11 +291,11 @@ if view == "Mock autopsy":
                     hide_index=True,
                     column_config={
                         "trigger": "Mistake trigger",
-                        "subjects": "Subjects affected",
+                        "subjects": "Subject breakdown",
                         "count": "Questions",
                         "marks_lost": st.column_config.NumberColumn("Marks lost", format="%.2f"),
                     },
-                    alt="Table of execution risk triggers, affected subjects, question counts, and marks lost",
+                    alt="Table of execution risk triggers, subject breakdown, question counts, and marks lost",
                 )
             else:
                 if diag.get("is_summary_report"):
@@ -361,18 +366,23 @@ if view == "Mock autopsy":
             if not chart_df.empty:
                 st.echarts_chart(
                     {
-                        "legend": {},
+                        "legend": {"top": 0, "left": "center"},
                         "tooltip": {"trigger": "axis"},
                         "dataset": {"source": chart_df},
                         "xAxis": {
                             "type": "category",
-                            "axisLabel": {"interval": 0, "rotate": 25},
+                            "axisLabel": {"interval": 0, "rotate": 30, "margin": 10},
                         },
-                        "yAxis": {"type": "value", "name": "Marks"},
-                        "grid": {"containLabel": True, "left": 12, "right": 16, "top": 36, "bottom": 12},
+                        "yAxis": {
+                            "type": "value",
+                            "name": "Marks",
+                            "nameLocation": "middle",
+                            "nameGap": 36,
+                        },
+                        "grid": {"containLabel": True, "left": 46, "right": 16, "top": 54, "bottom": 16},
                         "series": series_cfg,
                     },
-                    height=310,
+                    height=340,
                     alt="Stacked bar chart comparing execution risk, conceptual loss, and skipped marks left across subjects",
                 )
             else:

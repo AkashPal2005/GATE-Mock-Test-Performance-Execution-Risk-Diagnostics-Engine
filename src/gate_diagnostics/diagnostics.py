@@ -202,7 +202,7 @@ def diagnose_mock_test(
         for trig_name, grp in trigger_subject_df.groupby("trigger"):
             ordered = grp.sort_values("marks_lost", ascending=False)
             subj_summary_map[str(trig_name)] = ", ".join(
-                f"{r['subject']} ({r['marks_lost']:.2f})" for _, r in ordered.iterrows()
+                f"{r['subject']}: {r['marks_lost']:.2f} marks" for _, r in ordered.iterrows()
             )
         trigger_df["subjects"] = trigger_df["trigger"].map(subj_summary_map).fillna("")
     else:
