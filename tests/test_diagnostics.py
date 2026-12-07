@@ -66,5 +66,7 @@ def test_end_to_end_training_and_diagnostics(tmp_path: Path) -> None:
         triggers = set(tagged_diag["trigger_breakdown"]["trigger"].tolist())
         assert "Unit / % vs Decimal Slip" in triggers
         assert "Marked Wrong Option (Known Answer)" in triggers
+        assert not tagged_diag["trigger_subject_breakdown"].empty
+        assert "subjects" in tagged_diag["trigger_breakdown"].columns
         assert tagged_diag["predicted_silly_count"] >= 2
 

@@ -174,7 +174,7 @@ def diagnose_mock_test(
         reg_pred = float(regressor_pipeline.predict(summary_df[REG_NUMERIC_FEATURES])[0])
         reg_recoverable = max(0.0, round(reg_pred, 2))
 
-    # Trigger breakdown
+    # Trigger breakdown (overall + by subject)
     if len(silly_df) > 0:
         trigger_df = (
             silly_df.groupby("primary_trigger", as_index=False)
@@ -187,8 +187,27 @@ def diagnose_mock_test(
             .reset_index(drop=True)
         )
         trigger_df["marks_lost"] = trigger_df["marks_lost"].round(2)
+
+        trigger_subject_df = (
+            silly_df.groupby(["primary_trigger", "subject"], as_index=False)
+            .agg(
+                count=("question_num", "count"),
+                marks_lost=("marks_lost_opportunity", "sum"),
+            )
+            .rename(columns={"primary_trigger": "trigger"})
+        )
+        trigger_subject_df["marks_lost"] = trigger_subject_df["marks_lost"].round(2)
+
+        subj_summary_map: dict[str, str] = {}
+        for trig_name, grp in trigger_subject_df.groupby("trigger"):
+            ordered = grp.sort_values("marks_lost", ascending=False)
+            subj_summary_map[str(trig_name)] = ", ".join(
+                f"{r['subject']} ({r['marks_lost']:.2f})" for _, r in ordered.iterrows()
+            )
+        trigger_df["subjects"] = trigger_df["trigger"].map(subj_summary_map).fillna("")
     else:
-        trigger_df = pd.DataFrame(columns=["trigger", "count", "marks_lost"])
+        trigger_df = pd.DataFrame(columns=["trigger", "subjects", "count", "marks_lost"])
+        trigger_subject_df = pd.DataFrame(columns=["trigger", "subject", "count", "marks_lost"])
 
     # Subject-level Execution vs Concept matrix
     subj_rows: list[dict[str, Any]] = []
@@ -342,6 +361,7 @@ def diagnose_mock_test(
         "wrong_count": int(len(wrong_df)),
         "predicted_silly_count": int(len(silly_df)),
         "trigger_breakdown": trigger_df,
+        "trigger_subject_breakdown": trigger_subject_df,
         "subject_breakdown": subject_df,
         "subject_overview": subject_overview,
         "flagged_questions": flagged_questions,

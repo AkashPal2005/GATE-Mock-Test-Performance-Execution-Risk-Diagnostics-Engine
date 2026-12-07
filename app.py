@@ -236,44 +236,61 @@ if view == "Mock autopsy":
                     "Misread Keyword (NOT/EXCEPT)": "Misread Keyword",
                     "Calculation / Sign Slip": "Sign / Calc Slip",
                 }
-                trig_plot_df = trig_df.copy()
-                trig_plot_df["short_trigger"] = trig_plot_df["trigger"].map(
+                ts_df = diag["trigger_subject_breakdown"].copy()
+                ts_df["short_trigger"] = ts_df["trigger"].map(
                     lambda t: short_map.get(str(t), str(t)[:18])
                 )
+                ts_agg = ts_df.groupby(["short_trigger", "subject"], as_index=False)[
+                    "marks_lost"
+                ].sum()
+                wide_trig = (
+                    ts_agg.pivot(index="short_trigger", columns="subject", values="marks_lost")
+                    .fillna(0.0)
+                    .round(2)
+                )
+                ordered_short = [
+                    short_map.get(str(t), str(t)[:18])
+                    for t in trig_df["trigger"].tolist()
+                ]
+                ordered_short = [s for i, s in enumerate(ordered_short) if s in wide_trig.index and s not in ordered_short[:i]]
+                wide_trig = wide_trig.reindex(ordered_short).reset_index()
+                subj_cols = [c for c in wide_trig.columns if c != "short_trigger"]
+
                 st.echarts_chart(
                     {
+                        "legend": {},
                         "tooltip": {"trigger": "axis"},
-                        "dataset": {
-                            "source": trig_plot_df[["short_trigger", "marks_lost", "count"]]
-                        },
+                        "dataset": {"source": wide_trig},
                         "xAxis": {
                             "type": "category",
                             "axisLabel": {"interval": 0, "rotate": 15},
                         },
                         "yAxis": {"type": "value", "name": "Marks lost"},
-                        "grid": {"containLabel": True, "left": 12, "right": 16, "top": 28, "bottom": 12},
+                        "grid": {"containLabel": True, "left": 12, "right": 16, "top": 36, "bottom": 12},
                         "series": [
                             {
                                 "type": "bar",
-                                "name": "Marks lost",
+                                "name": subj_name,
+                                "stack": "trigger_loss",
                                 "barMaxWidth": 48,
-                                "encode": {"x": "short_trigger", "y": "marks_lost"},
-                                "label": {"show": True, "position": "top"},
+                                "encode": {"x": "short_trigger", "y": subj_name},
                             }
+                            for subj_name in subj_cols
                         ],
                     },
-                    height=260,
-                    alt="Vertical bar chart showing marks lost for each execution risk trigger",
+                    height=280,
+                    alt="Stacked vertical bar chart showing marks lost per execution risk trigger broken down by subject",
                 )
                 st.dataframe(
-                    trig_df,
+                    trig_df[["trigger", "subjects", "count", "marks_lost"]],
                     hide_index=True,
                     column_config={
                         "trigger": "Mistake trigger",
+                        "subjects": "Subjects affected",
                         "count": "Questions",
                         "marks_lost": st.column_config.NumberColumn("Marks lost", format="%.2f"),
                     },
-                    alt="Table of execution risk triggers, question counts, and marks lost",
+                    alt="Table of execution risk triggers, affected subjects, question counts, and marks lost",
                 )
             else:
                 if diag.get("is_summary_report"):
