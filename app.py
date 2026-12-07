@@ -285,7 +285,7 @@ if view == "Mock autopsy":
 
     with st.container(border=True):
         st.subheader("Question-level error audit", anchor=False)
-        q_df = diag["flagged_questions"].copy()
+        q_df = diag["flagged_questions"].drop(columns=["trap_type"], errors="ignore").copy()
         if not q_df.empty:
             q_df["classification"] = q_df["predicted_silly"].map(
                 {1: "Silly mistake", 0: "Conceptual gap"}
@@ -301,7 +301,6 @@ if view == "Mock autopsy":
                     "time_spent_sec": st.column_config.NumberColumn("Time (s)", format="%.1f"),
                     "test_minute": st.column_config.NumberColumn("Test min", format="%.1f"),
                     "answer_changes": "Switches",
-                    "trap_type": "Trap",
                     "marks_lost_opportunity": st.column_config.NumberColumn("Marks lost", format="%.2f"),
                     "silly_prob": st.column_config.ProgressColumn(
                         "Silly probability", min_value=0.0, max_value=1.0, format="%.2f"
