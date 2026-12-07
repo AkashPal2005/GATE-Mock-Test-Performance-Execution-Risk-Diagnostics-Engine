@@ -56,27 +56,38 @@ _KNOWN_SUBJECT_MAP.update(
         "math": "EnggMath",
         "mathematics": "EnggMath",
         "engineering mathematics": "EnggMath",
-        "discrete math": "EnggMath",
-        "discrete mathematics": "EnggMath",
-        "ds": "DS_Prog",
-        "data structures": "DS_Prog",
-        "programming": "DS_Prog",
-        "programming languages": "DS_Prog",
-        "c programming": "DS_Prog",
+        "discrete math": "DM",
+        "discrete mathematics": "DM",
+        "dm": "DM",
+        "ds": "DS",
+        "data structure": "DS",
+        "data structures": "DS",
+        "programming": "PL",
+        "programming language": "PL",
+        "programming languages": "PL",
+        "c programming": "PL",
+        "pl": "PL",
+        "algorithm": "Algo",
         "algorithms": "Algo",
+        "operating system": "OS",
         "operating systems": "OS",
         "databases": "DBMS",
         "database management system": "DBMS",
         "database management systems": "DBMS",
+        "computer network": "CN",
         "computer networks": "CN",
         "networks": "CN",
         "theory of computation": "TOC",
         "compiler design": "CD",
         "compilers": "CD",
         "computer organization": "COA",
+        "computer organization and architecture": "COA",
         "digital logic": "Digital",
     }
 )
+_COMPACT_SUBJECT_MAP: dict[str, str] = {
+    re.sub(r"[^a-z0-9]+", "", k): v for k, v in _KNOWN_SUBJECT_MAP.items()
+}
 
 
 def _canonical_q_type(raw_val: object, marks_hint: float | None = None) -> str:
@@ -97,14 +108,17 @@ def _canonical_q_type(raw_val: object, marks_hint: float | None = None) -> str:
 
 
 def _canonical_subject(raw_val: object) -> str:
-    text = str(raw_val or "").strip()
+    text = re.sub(r"\s+", " ", str(raw_val or "")).strip()
     if not text:
         return "GA"
     key = text.lower()
     if key in _KNOWN_SUBJECT_MAP:
         return _KNOWN_SUBJECT_MAP[key]
-    for alias, target in _KNOWN_SUBJECT_MAP.items():
-        if alias in key:
+    compact = re.sub(r"[^a-z0-9]+", "", key)
+    if compact in _COMPACT_SUBJECT_MAP:
+        return _COMPACT_SUBJECT_MAP[compact]
+    for alias_compact, target in _COMPACT_SUBJECT_MAP.items():
+        if len(alias_compact) >= 4 and alias_compact in compact:
             return target
     return text
 
@@ -706,7 +720,7 @@ def _try_parse_summary_report_pdf(
         entry["skipped_marks_left"] += skipped_m
 
     over_budget = [
-        f"{r['raw_subject']} ({int(r['time_spent_sec']//60)}m vs {int(r['time_budget_sec']//60)}m budget)"
+        f"{r['subject']} ({int(r['time_spent_sec']//60)}m vs {int(r['time_budget_sec']//60)}m budget)"
         for r in subject_rows
         if float(r["time_spent_sec"]) > float(r["time_budget_sec"]) * 1.15
     ]

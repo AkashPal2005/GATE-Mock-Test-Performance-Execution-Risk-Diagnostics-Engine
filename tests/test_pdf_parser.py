@@ -183,11 +183,13 @@ def test_examgoal_summary_report_pdf_exact_score(tmp_path: Path) -> None:
     assert any("Attempt Coverage Opportunity" in r for r in diag["action_rules"])
 
     overview = diag["subject_overview"]
-    assert len(overview) == 11
-    math_row = overview[overview["subject"] == "EnggMath"].iloc[0]
+    assert len(overview) == 12
+    math_row = overview[overview["subject"] == "DM"].iloc[0]
     ga_row = overview[overview["subject"] == "GA"].iloc[0]
+    ds_row = overview[overview["subject"] == "DS"].iloc[0]
     assert math_row["skipped_marks_left"] == 9.0
     assert ga_row["skipped_marks_left"] == 5.0
+    assert ds_row["skipped_marks_left"] == 2.0
     assert math_row["recommendation"] == "Increase Attempt Coverage"
 
 
@@ -247,6 +249,24 @@ def test_examgoal_offset_score_above_subject_pdf() -> None:
     parsed_df, _ = load_uploaded_mock_file("examgoal_offset.pdf", bytes(pdf.output()))
     assert len(parsed_df) == 16
     assert round(float(parsed_df["marks_awarded"].sum()), 2) == 15.33
+
+
+def test_kerning_gap_and_shortcut_subject_names() -> None:
+    raw = pd.DataFrame(
+        {
+            "Q#": [1, 2, 3, 4],
+            "Subject": [
+                "Theory of Computatio n",
+                "Data Structure",
+                "Operating System s",
+                "Database Management Syste m",
+            ],
+            "Type": ["MCQ", "MCQ", "NAT", "MCQ"],
+            "Marks": [-0.33, 2.0, 2.0, 1.0],
+        }
+    )
+    norm_df, _ = normalize_attempts_dataframe(raw)
+    assert norm_df["subject"].tolist() == ["TOC", "DS", "OS", "DBMS"]
 
 
 
