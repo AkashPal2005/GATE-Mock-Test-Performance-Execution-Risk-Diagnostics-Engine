@@ -107,3 +107,76 @@ def test_invalid_pdf_raises_helpful_error() -> None:
     pdf.cell(0, 10, "Random document without mock test data")
     with pytest.raises(ValueError, match="Could not detect"):
         load_uploaded_mock_file("invalid.pdf", bytes(pdf.output()))
+
+
+def test_examgoal_summary_report_pdf_exact_score(tmp_path: Path) -> None:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.set_font("Helvetica", size=10)
+    page1_lines = [
+        "ExamGOAL PYQ TEST REPORT",
+        "GATE CSE 2016 Set 1",
+        "Your score",
+        "55.67/100",
+        "+58 for correct answers",
+        "-2.33 negative marking",
+        "Attempted",
+        "48/65",
+        "17 not attempted",
+        "On wrong 30:04 16.7%",
+        "On not attempted 37:19 20.7%",
+        "Subject-wise performance",
+        "SUBJECT SCORE ATTEMPTED ACCURACY TIME",
+        "Theory of Computation",
+        "5/9 6/6 66.7% 18:22/16:12",
+        "Operating Systems",
+        "7/9 4/5 100% 22:27/16:12",
+        "Algorithms",
+        "4/10 5/6 60% 10:05/18:00",
+        "Digital Logic",
+        "3.33/7 4/5 75% 8:36/12:36",
+        "Database Management System 5/5 4/4 100% 8:48/9:00",
+        "Data Structures",
+        "2.67/6 3/4 66.7% 10:17/10:48",
+        "Computer Networks",
+        "2.67/10 5/6 40% 15:09/18:00",
+    ]
+    page2_lines = [
+        "SUBJECT SCORE ATTEMPTED ACCURACY TIME",
+        "Compiler Design",
+        "4/5 3/3 66.7% 6:40/9:00",
+        "General Aptitude",
+        "10/15 6/10 100% 18:30/27:00",
+        "Discrete Mathematics",
+        "4/13 3/9 100% 7:04/23:24",
+        "Programming Languages",
+        "3/6 2/4 100% 5:28/10:48",
+        "Computer Organization",
+        "5/5 3/3 100% 5:32/9:00",
+        "Question types",
+        "Single correct MCQ 31.67/58 28/39 82.1% 1:07:27/1:44:24",
+        "Numerical 24/42 20/26 75% 1:09:31/1:15:36",
+    ]
+
+    pdf.add_page()
+    for line in page1_lines:
+        pdf.cell(0, 6, line, new_x="LMARGIN", new_y="NEXT")
+    pdf.add_page()
+    for line in page2_lines:
+        pdf.cell(0, 6, line, new_x="LMARGIN", new_y="NEXT")
+
+    parsed_df, notes = load_uploaded_mock_file("ExamGOAL_GATE_2016.pdf", bytes(pdf.output()))
+    assert len(parsed_df) == 65
+    assert round(float(parsed_df["marks_awarded"].sum()), 2) == 55.67
+    assert any("55.67/100" in n for n in notes)
+
+    train_and_evaluate(tmp_path, n_mocks=30, seed=42)
+    clf = joblib.load(tmp_path / "models" / "silly_mistake_classifier.joblib")
+    reg = joblib.load(tmp_path / "models" / "recoverable_marks_regressor.joblib")
+    diag = diagnose_mock_test(parsed_df, clf, reg)
+
+    assert diag["actual_marks"] == 55.67
+    assert diag["wrong_count"] == 10
+    assert any("Time Leak Alert" in r for r in diag["action_rules"])
+

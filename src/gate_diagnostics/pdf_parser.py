@@ -57,12 +57,17 @@ _KNOWN_SUBJECT_MAP.update(
         "mathematics": "EnggMath",
         "engineering mathematics": "EnggMath",
         "discrete math": "EnggMath",
+        "discrete mathematics": "EnggMath",
         "ds": "DS_Prog",
+        "data structures": "DS_Prog",
         "programming": "DS_Prog",
+        "programming languages": "DS_Prog",
         "c programming": "DS_Prog",
         "algorithms": "Algo",
         "operating systems": "OS",
         "databases": "DBMS",
+        "database management system": "DBMS",
+        "database management systems": "DBMS",
         "computer networks": "CN",
         "networks": "CN",
         "theory of computation": "TOC",
@@ -289,6 +294,9 @@ def _extract_tables_from_pdf(pdf: pdfplumber.PDF) -> pd.DataFrame | None:
                     continue
                 candidate_header = [c.lower() for c in cleaned_rows[0]]
                 header_text = " ".join(candidate_header)
+                # Skip subject-summary tables (e.g. ExamGOAL SUBJECT | SCORE | ATTEMPTED | ACCURACY | TIME)
+                if "subject" in header_text and "attempted" in header_text and "accuracy" in header_text:
+                    continue
                 looks_like_mock_table = any(
                     token in header_text
                     for token in ("question", "q#", "q_no", "subject", "q_type", "marks", "correct")
@@ -397,8 +405,200 @@ def _parse_text_blocks_from_pdf(full_text: str) -> pd.DataFrame:
     )
 
 
+def _parse_mmss_to_sec(clock_str: str) -> float:
+    parts = [int(p) for p in clock_str.strip().split(":")]
+    if len(parts) == 3:
+        return float(parts[0] * 3600 + parts[1] * 60 + parts[2])
+    if len(parts) == 2:
+        return float(parts[0] * 60 + parts[1])
+    return 0.0
+
+
+def _try_parse_summary_report_pdf(full_text: str) -> tuple[pd.DataFrame, list[str]] | None:
+    """Parse ExamGOAL / subject-wise GATE summary report PDFs into question-level rows."""
+    row_re = re.compile(
+        r"([+-]?\d+(?:\.\d+)?)\s*/\s*(\d+(?:\.\d+)?)\s+"
+        r"(\d+)\s*/\s*(\d+)\s+"
+        r"(\d+(?:\.\d+)?)%\s+"
+        r"((?:\d+:)?\d+:\d+)\s*/\s*((?:\d+:)?\d+:\d+)"
+    )
+
+    lines = [ln.strip() for ln in full_text.splitlines() if ln.strip()]
+    subject_rows: list[dict[str, object]] = []
+    qtype_labels = {"single correct mcq", "numerical", "msq", "multiple select", "nat", "mcq"}
+
+    for idx, line in enumerate(lines):
+        m = row_re.search(line)
+        if not m:
+            continue
+        label = line[: m.start()].strip()
+        if not label and idx > 0:
+            label = lines[idx - 1].strip()
+        if not label or label.lower() in qtype_labels or "subject" in label.lower():
+            continue
+
+        score_got = float(m.group(1))
+        score_max = float(m.group(2))
+        attempted = int(m.group(3))
+        total_qs = int(m.group(4))
+        acc_pct = float(m.group(5))
+        time_spent_sec = _parse_mmss_to_sec(m.group(6))
+        time_budget_sec = _parse_mmss_to_sec(m.group(7))
+
+        correct = min(attempted, int(round(attempted * acc_pct / 100.0)))
+        wrong = max(0, attempted - correct)
+        unattempted = max(0, total_qs - attempted)
+
+        subject_rows.append(
+            {
+                "raw_subject": label,
+                "subject": _canonical_subject(label),
+                "score_got": score_got,
+                "score_max": score_max,
+                "attempted": attempted,
+                "total_qs": total_qs,
+                "acc": acc_pct / 100.0,
+                "correct": correct,
+                "wrong": wrong,
+                "unattempted": unattempted,
+                "time_spent_sec": time_spent_sec,
+                "time_budget_sec": time_budget_sec,
+                "min_neg_thirds": (round((-score_got) * 3) % 3) if wrong > 0 else 0,
+            }
+        )
+
+    if len(subject_rows) < 2:
+        return None
+
+    # Match total negative marking if reported (e.g. "−2.33 negative marking")
+    neg_match = re.search(r"[\u2212\-]\s*(\d+(?:\.\d+)?)\s+negative\s+marking", full_text, re.IGNORECASE)
+    score_match = re.search(r"([+-]?\d+(?:\.\d+)?)\s*/\s*100\b", full_text)
+    unatt_time_match = re.search(r"On\s+not\s+attempted\s+((?:\d+:)?\d+:\d+)", full_text, re.IGNORECASE)
+    unatt_count_match = re.search(r"(\d+)\s+not\s+attempted", full_text, re.IGNORECASE)
+
+    for row in subject_rows:
+        row["neg_thirds"] = int(row["min_neg_thirds"])
+
+    if neg_match:
+        target_neg_thirds = round(float(neg_match.group(1)) * 3)
+        current_thirds = sum(int(r["neg_thirds"]) for r in subject_rows)
+        # Distribute remaining multiples of 3 thirds to subjects with wrong capacity
+        wrong_subjects = sorted(
+            [r for r in subject_rows if int(r["wrong"]) > 0],
+            key=lambda r: (int(r["wrong"]), -float(r["acc"])),
+            reverse=True,
+        )
+        while current_thirds + 3 <= target_neg_thirds and wrong_subjects:
+            progressed = False
+            for r in wrong_subjects:
+                if int(r["neg_thirds"]) + 3 <= 2 * int(r["wrong"]):
+                    r["neg_thirds"] = int(r["neg_thirds"]) + 3
+                    current_thirds += 3
+                    progressed = True
+                    if current_thirds + 3 > target_neg_thirds:
+                        break
+            if not progressed:
+                break
+
+    # Reconstruct exact question-level rows preserving subject score & total score
+    records: list[dict[str, object]] = []
+    q_counter = 1
+    total_attempted_all = sum(int(r["attempted"]) for r in subject_rows) or 1
+    cumulative_minute = 4.0
+
+    for row in subject_rows:
+        subj = str(row["subject"])
+        correct = int(row["correct"])
+        wrong = int(row["wrong"])
+        unattempted = int(row["unattempted"])
+        neg_thirds = int(row["neg_thirds"])
+        positive_marks = int(round(float(row["score_got"]) + neg_thirds / 3.0))
+
+        # Partition positive_marks across `correct` questions (1M and 2M)
+        n_2m_correct = max(0, min(correct, positive_marks - correct)) if correct > 0 else 0
+        n_1m_correct = max(0, correct - n_2m_correct)
+
+        # Partition neg_thirds across `wrong` questions into MCQ_2M (2), MCQ_1M (1), NAT (0)
+        rem_thirds = neg_thirds
+        n_2m_wrong_mcq = 0
+        n_1m_wrong_mcq = 0
+        while rem_thirds >= 2 and (n_2m_wrong_mcq + n_1m_wrong_mcq) < wrong:
+            # Prefer 2M MCQ if remaining thirds is 2 or leaves feasible count
+            n_2m_wrong_mcq += 1
+            rem_thirds -= 2
+        while rem_thirds >= 1 and (n_2m_wrong_mcq + n_1m_wrong_mcq) < wrong:
+            n_1m_wrong_mcq += 1
+            rem_thirds -= 1
+        n_wrong_nat = max(0, wrong - n_2m_wrong_mcq - n_1m_wrong_mcq)
+
+        attempted_q = max(1, int(row["attempted"]))
+        avg_q_time = float(row["time_spent_sec"]) / attempted_q
+        budget_q_time = float(row["time_budget_sec"]) / max(1, int(row["total_qs"]))
+        pace_ratio = float(avg_q_time / max(1.0, budget_q_time))
+
+        def _append_q(q_type: str, attempted_flag: int, is_correct_flag: int, marks_val: float, q_time: float) -> None:
+            nonlocal q_counter, cumulative_minute
+            test_min = min(179.0, cumulative_minute)
+            if attempted_flag == 1:
+                cumulative_minute = min(179.0, cumulative_minute + max(1.2, q_time / 60.0))
+            records.append(
+                {
+                    "mock_id": 1,
+                    "question_num": q_counter,
+                    "subject": subj,
+                    "q_type": q_type,
+                    "difficulty": "Medium",
+                    "attempted": attempted_flag,
+                    "is_correct": is_correct_flag,
+                    "marks_awarded": round(marks_val, 4),
+                    "time_spent_sec": round(q_time, 1),
+                    "test_minute": round(test_min, 1),
+                    "answer_changes": 0,
+                    "revisit_count": 0,
+                    "rolling_topic_acc": round(float(row["acc"]), 3),
+                    "trap_type": "None",
+                }
+            )
+            q_counter += 1
+
+        for _ in range(n_2m_correct):
+            _append_q("MCQ_2M", 1, 1, 2.0, avg_q_time)
+        for _ in range(n_1m_correct):
+            _append_q("MCQ_1M", 1, 1, 1.0, avg_q_time)
+        for _ in range(n_2m_wrong_mcq):
+            _append_q("MCQ_2M", 1, 0, -2.0 / 3.0, avg_q_time * min(1.0, pace_ratio))
+        for _ in range(n_1m_wrong_mcq):
+            _append_q("MCQ_1M", 1, 0, -1.0 / 3.0, avg_q_time * min(1.0, pace_ratio))
+        for _ in range(n_wrong_nat):
+            _append_q("NAT_2M", 1, 0, 0.0, avg_q_time * min(1.0, pace_ratio))
+        for _ in range(unattempted):
+            _append_q("MCQ_1M", 0, 0, 0.0, 35.0)
+
+    df, _ = normalize_attempts_dataframe(pd.DataFrame(records))
+
+    # Store summary-level report metadata for diagnostics
+    over_budget = [
+        f"{r['raw_subject']} ({int(r['time_spent_sec']//60)}m vs {int(r['time_budget_sec']//60)}m budget)"
+        for r in subject_rows
+        if float(r["time_spent_sec"]) > float(r["time_budget_sec"]) * 1.15
+    ]
+    df.attrs["summary_report_meta"] = {
+        "source": "ExamGOAL / Subject Summary PDF",
+        "reported_score": float(score_match.group(1)) if score_match else round(float(df["marks_awarded"].sum()), 2),
+        "unattempted_time_sec": _parse_mmss_to_sec(unatt_time_match.group(1)) if unatt_time_match else None,
+        "unattempted_count": int(unatt_count_match.group(1)) if unatt_count_match else None,
+        "over_budget_subjects": over_budget,
+    }
+
+    reported_txt = f"{df.attrs['summary_report_meta']['reported_score']:.2f}/100"
+    inferred_notes = [
+        f"Summary report mode (exact score {reported_txt} across {len(subject_rows)} subjects; question-level timestamps & option switches are not included in summary PDFs)"
+    ]
+    return df, inferred_notes
+
+
 def parse_mock_pdf(file_bytes: bytes) -> tuple[pd.DataFrame, list[str]]:
-    """Extract question-level mock data from a tabular or text-based GATE PDF."""
+    """Extract question-level mock data from a tabular, summary-report, or response-sheet PDF."""
     with pdfplumber.open(io.BytesIO(file_bytes)) as pdf:
         table_df = _extract_tables_from_pdf(pdf)
         if table_df is not None:
@@ -416,7 +616,12 @@ def parse_mock_pdf(file_bytes: bytes) -> tuple[pd.DataFrame, list[str]]:
             "Please export a text-based PDF or upload a CSV file."
         )
 
-    parsed_df = _parse_text_blocks_from_pdf("\n".join(page_texts))
+    combined_text = "\n".join(page_texts)
+    summary_result = _try_parse_summary_report_pdf(combined_text)
+    if summary_result is not None:
+        return summary_result
+
+    parsed_df = _parse_text_blocks_from_pdf(combined_text)
     return normalize_attempts_dataframe(parsed_df)
 
 

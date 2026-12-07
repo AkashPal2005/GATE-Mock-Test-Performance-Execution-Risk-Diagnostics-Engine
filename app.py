@@ -141,6 +141,7 @@ view = st.segmented_control(
 
 if view == "Mock autopsy":
     mock_df = active_attempts_df[active_attempts_df["mock_id"] == selected_mock_id].copy()
+    mock_df.attrs = dict(active_attempts_df.attrs)
     diag = diagnose_mock_test(
         mock_df,
         classifier_pipeline=clf_pipe,

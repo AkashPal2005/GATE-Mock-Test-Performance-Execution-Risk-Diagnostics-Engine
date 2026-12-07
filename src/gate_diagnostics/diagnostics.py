@@ -167,6 +167,24 @@ def diagnose_mock_test(
 
     rules = _generate_action_rules(trigger_df, subject_df)
 
+    summary_meta = mock_attempts_df.attrs.get("summary_report_meta")
+    if isinstance(summary_meta, dict):
+        unatt_sec = summary_meta.get("unattempted_time_sec")
+        unatt_cnt = summary_meta.get("unattempted_count")
+        if unatt_sec and unatt_sec >= 900:
+            mins = int(unatt_sec // 60)
+            secs = int(unatt_sec % 60)
+            cnt_txt = f"{unatt_cnt} unattempted questions" if unatt_cnt else "unattempted questions"
+            rules.insert(
+                0,
+                f"Time Leak Alert: You spent {mins}m {secs:02d}s on {cnt_txt}. Cutting skip-decision time in half frees ~{mins // 2} minutes for reviewing flagged MCQs.",
+            )
+        over_budget = summary_meta.get("over_budget_subjects") or []
+        if over_budget:
+            rules.append(
+                "Pacing Over-Budget: " + ", ".join(over_budget) + " exceeded target subject time."
+            )
+
     return {
         "mock_id": int(summary_row["mock_id"]),
         "actual_marks": round(actual_marks, 2),
