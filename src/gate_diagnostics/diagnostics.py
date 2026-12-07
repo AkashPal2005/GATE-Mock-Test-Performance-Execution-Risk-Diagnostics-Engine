@@ -10,9 +10,59 @@ import pandas as pd
 from gate_diagnostics.constants import (
     CLF_CATEGORICAL_FEATURES,
     CLF_NUMERIC_FEATURES,
+    MISTAKE_REASON_MAP,
     REG_NUMERIC_FEATURES,
 )
 from gate_diagnostics.features import aggregate_mock_summary, engineer_question_features
+
+
+def apply_mistake_tags(
+    mock_attempts_df: pd.DataFrame,
+    overrides: dict[int, dict[str, Any]] | None = None,
+) -> pd.DataFrame:
+    """Apply user-tagged mistake reasons and behavioral edits to a mock DataFrame."""
+    out = mock_attempts_df.copy()
+    out.attrs = dict(mock_attempts_df.attrs)
+    if "user_mistake_reason" not in out.columns:
+        out["user_mistake_reason"] = "Auto (ML Estimate)"
+    if not overrides:
+        return out
+
+    for q_num, fields in overrides.items():
+        mask = out["question_num"] == int(q_num)
+        if not mask.any():
+            continue
+        reason = str(fields.get("mistake_reason", "Auto (ML Estimate)"))
+        out.loc[mask, "user_mistake_reason"] = reason
+        spec = MISTAKE_REASON_MAP.get(reason, {})
+
+        if "difficulty" in fields and fields["difficulty"]:
+            out.loc[mask, "difficulty"] = str(fields["difficulty"])
+        elif "difficulty" in spec:
+            out.loc[mask, "difficulty"] = str(spec["difficulty"])
+
+        if "time_spent_sec" in fields and pd.notna(fields["time_spent_sec"]):
+            out.loc[mask, "time_spent_sec"] = float(fields["time_spent_sec"])
+        elif "time_spent_sec" in spec:
+            out.loc[mask, "time_spent_sec"] = np.minimum(
+                out.loc[mask, "time_spent_sec"].astype(float),
+                float(spec["time_spent_sec"]),
+            )
+
+        if "answer_changes" in fields and pd.notna(fields["answer_changes"]):
+            out.loc[mask, "answer_changes"] = int(fields["answer_changes"])
+        if "answer_changes" in spec:
+            out.loc[mask, "answer_changes"] = np.maximum(
+                out.loc[mask, "answer_changes"].astype(int),
+                int(spec["answer_changes"]),
+            )
+
+        if "trap_type" in spec:
+            out.loc[mask, "trap_type"] = str(spec["trap_type"])
+        if "test_minute" in spec:
+            out.loc[mask, "test_minute"] = float(spec["test_minute"])
+
+    return out
 
 
 def _primary_trigger(row: pd.Series) -> str:
@@ -37,13 +87,17 @@ def _generate_action_rules(trigger_df: pd.DataFrame, subject_df: pd.DataFrame) -
             rules.append(
                 f"Pacing Rule ({marks:.2f} marks lost): Set a hard checkpoint at minute 140; avoid blind attempts in the final 25 minutes on 2M MCQs."
             )
-        elif "Switching" in trigger_name:
+        elif "Unit" in trigger_name or "Decimal" in trigger_name or "Rounding" in trigger_name:
             rules.append(
-                f"Option-Switch Rule ({marks:.2f} marks lost): Lock your first-instinct MCQ option unless you find a concrete calculation error."
+                f"Unit / Decimal Check ({marks:.2f} marks lost): Before typing any NAT value, re-read whether the answer asks for %, ratio/decimal, or specific units."
             )
-        elif "Trap" in trigger_name:
+        elif "Wrong Option" in trigger_name or "Switching" in trigger_name:
             rules.append(
-                f"Trap-Check Rule ({marks:.2f} marks lost): Underline NOT/EXCEPT keywords and verify units/decimal rounding before saving NAT answers."
+                f"Option-Verification Rule ({marks:.2f} marks lost): Match your derived value/statement to each option label (A/B/C/D) before clicking Save & Next."
+            )
+        elif "Trap" in trigger_name or "Misread" in trigger_name or "Calculation" in trigger_name:
+            rules.append(
+                f"Trap-Check Rule ({marks:.2f} marks lost): Underline NOT/EXCEPT keywords and double-check signs/units before saving answers."
             )
         elif "Speeding" in trigger_name:
             rules.append(
@@ -91,10 +145,22 @@ def diagnose_mock_test(
         wrong_df["silly_prob"] = np.round(probs, 3)
         wrong_df["predicted_silly"] = (probs >= threshold).astype(int)
         wrong_df["primary_trigger"] = wrong_df.apply(_primary_trigger, axis=1)
+
+        if "user_mistake_reason" in wrong_df.columns:
+            for idx, row in wrong_df.iterrows():
+                reason = str(row.get("user_mistake_reason") or "Auto (ML Estimate)")
+                spec = MISTAKE_REASON_MAP.get(reason, {})
+                if "is_silly" in spec:
+                    wrong_df.at[idx, "predicted_silly"] = int(spec["is_silly"])
+                if "trigger" in spec:
+                    wrong_df.at[idx, "primary_trigger"] = str(spec["trigger"])
+        else:
+            wrong_df["user_mistake_reason"] = "Auto (ML Estimate)"
     else:
         wrong_df["silly_prob"] = pd.Series(dtype=float)
         wrong_df["predicted_silly"] = pd.Series(dtype=int)
         wrong_df["primary_trigger"] = pd.Series(dtype=str)
+        wrong_df["user_mistake_reason"] = pd.Series(dtype=str)
 
     silly_df = wrong_df[wrong_df["predicted_silly"] == 1]
     actual_marks = float(summary_row["actual_marks"])
@@ -157,6 +223,7 @@ def diagnose_mock_test(
         "marks_lost_opportunity",
         "silly_prob",
         "predicted_silly",
+        "user_mistake_reason",
         "primary_trigger",
     ]
     flagged_questions = (
@@ -168,7 +235,8 @@ def diagnose_mock_test(
     rules = _generate_action_rules(trigger_df, subject_df)
 
     summary_meta = mock_attempts_df.attrs.get("summary_report_meta")
-    if isinstance(summary_meta, dict):
+    is_summary_report = isinstance(summary_meta, dict)
+    if is_summary_report:
         unatt_sec = summary_meta.get("unattempted_time_sec")
         unatt_cnt = summary_meta.get("unattempted_count")
         if unatt_sec and unatt_sec >= 900:
@@ -201,4 +269,5 @@ def diagnose_mock_test(
         "subject_breakdown": subject_df,
         "flagged_questions": flagged_questions,
         "action_rules": rules,
+        "is_summary_report": is_summary_report,
     }

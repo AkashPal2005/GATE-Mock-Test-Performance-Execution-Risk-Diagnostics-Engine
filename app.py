@@ -15,8 +15,13 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from gate_diagnostics.constants import CLF_CATEGORICAL_FEATURES, CLF_NUMERIC_FEATURES
-from gate_diagnostics.diagnostics import diagnose_mock_test
+from gate_diagnostics.constants import (
+    CLF_CATEGORICAL_FEATURES,
+    CLF_NUMERIC_FEATURES,
+    DIFFICULTIES,
+    MISTAKE_REASON_OPTIONS,
+)
+from gate_diagnostics.diagnostics import apply_mistake_tags, diagnose_mock_test
 from gate_diagnostics.features import engineer_question_features
 from gate_diagnostics.pdf_parser import build_sample_mock_pdf, load_uploaded_mock_file
 from gate_diagnostics.train import train_and_evaluate
@@ -56,6 +61,8 @@ def load_default_data() -> tuple[pd.DataFrame, pd.DataFrame]:
 
 clf_pipe, reg_pipe, metrics_report = load_models()
 default_attempts_df, default_summaries_df = load_default_data()
+if "mistake_overrides" not in st.session_state:
+    st.session_state["mistake_overrides"] = {}
 
 # Sidebar controls
 with st.sidebar:
@@ -140,8 +147,13 @@ view = st.segmented_control(
 )
 
 if view == "Mock autopsy":
+    upload_sig = uploaded_file.name if uploaded_file is not None else "default"
+    mock_edit_key = f"{upload_sig}_{selected_mock_id}"
+    saved_overrides = st.session_state["mistake_overrides"].get(mock_edit_key, {})
+
     mock_df = active_attempts_df[active_attempts_df["mock_id"] == selected_mock_id].copy()
     mock_df.attrs = dict(active_attempts_df.attrs)
+    mock_df = apply_mistake_tags(mock_df, saved_overrides)
     diag = diagnose_mock_test(
         mock_df,
         classifier_pipeline=clf_pipe,
@@ -221,7 +233,14 @@ if view == "Mock autopsy":
                     alt="Horizontal bar chart of marks lost per behavioral silly mistake trigger",
                 )
             else:
-                st.success("No silly mistakes flagged at the current probability threshold.")
+                if diag.get("is_summary_report"):
+                    st.info(
+                        "Summary PDFs (like ExamGOAL) don't list per-question slips, option switches, or timestamps. "
+                        "Tag your actual mistake reasons below in **Question-level error audit** (e.g. `Unit / % vs Decimal Slip` or `Marked Wrong Option (Known Answer)`) and click **Apply mistake tags** to update this chart.",
+                        title="No automatic behavioral triggers in summary PDF",
+                    )
+                else:
+                    st.success("No silly mistakes flagged at the current probability threshold.")
 
     with col_right:
         with st.container(border=True):
@@ -285,31 +304,106 @@ if view == "Mock autopsy":
 
     with st.container(border=True):
         st.subheader("Question-level error audit", anchor=False)
-        q_df = diag["flagged_questions"].drop(columns=["trap_type"], errors="ignore").copy()
+        st.caption(
+            "Edit **Mistake reason**, **Difficulty**, **Time (s)**, or **Switches** on any wrong question and click **Apply mistake tags** to recalculate silly mistake triggers and recoverable marks."
+        )
+        q_df = (
+            diag["flagged_questions"]
+            .drop(columns=["trap_type"], errors="ignore")
+            .sort_values("question_num")
+            .reset_index(drop=True)
+        )
         if not q_df.empty:
             q_df["classification"] = q_df["predicted_silly"].map(
                 {1: "Silly mistake", 0: "Conceptual gap"}
             )
-            st.dataframe(
-                q_df,
-                hide_index=True,
-                column_config={
-                    "question_num": "Q#",
-                    "subject": "Subject",
-                    "q_type": "Type",
-                    "difficulty": "Difficulty",
-                    "time_spent_sec": st.column_config.NumberColumn("Time (s)", format="%.1f"),
-                    "test_minute": st.column_config.NumberColumn("Test min", format="%.1f"),
-                    "answer_changes": "Switches",
-                    "marks_lost_opportunity": st.column_config.NumberColumn("Marks lost", format="%.2f"),
-                    "silly_prob": st.column_config.ProgressColumn(
-                        "Silly probability", min_value=0.0, max_value=1.0, format="%.2f"
-                    ),
-                    "predicted_silly": None,
-                    "classification": "Classification",
-                    "primary_trigger": "Likely trigger",
-                },
-                alt="Question-by-question audit of wrong attempts sorted by silly mistake probability",
+            display_cols = [
+                "question_num",
+                "subject",
+                "q_type",
+                "user_mistake_reason",
+                "difficulty",
+                "time_spent_sec",
+                "test_minute",
+                "answer_changes",
+                "marks_lost_opportunity",
+                "silly_prob",
+                "classification",
+                "primary_trigger",
+            ]
+            editor_df = q_df[display_cols].copy()
+
+            with st.form(key=f"audit_form_{mock_edit_key}"):
+                edited_df = st.data_editor(
+                    editor_df,
+                    hide_index=True,
+                    disabled=[
+                        "question_num",
+                        "subject",
+                        "q_type",
+                        "test_minute",
+                        "marks_lost_opportunity",
+                        "silly_prob",
+                        "classification",
+                        "primary_trigger",
+                    ],
+                    column_config={
+                        "question_num": st.column_config.NumberColumn("Q#", pinned=True),
+                        "subject": "Subject",
+                        "q_type": "Type",
+                        "user_mistake_reason": st.column_config.SelectboxColumn(
+                            "Mistake reason",
+                            options=MISTAKE_REASON_OPTIONS,
+                            required=True,
+                        ),
+                        "difficulty": st.column_config.SelectboxColumn(
+                            "Difficulty",
+                            options=DIFFICULTIES,
+                            required=True,
+                        ),
+                        "time_spent_sec": st.column_config.NumberColumn(
+                            "Time (s)", min_value=1.0, max_value=900.0, format="%.1f"
+                        ),
+                        "test_minute": st.column_config.NumberColumn("Test min", format="%.1f"),
+                        "answer_changes": st.column_config.NumberColumn(
+                            "Switches", min_value=0, max_value=10, step=1
+                        ),
+                        "marks_lost_opportunity": st.column_config.NumberColumn(
+                            "Marks lost", format="%.2f"
+                        ),
+                        "silly_prob": st.column_config.ProgressColumn(
+                            "Silly probability", min_value=0.0, max_value=1.0, format="%.2f"
+                        ),
+                        "classification": "Classification",
+                        "primary_trigger": "Likely trigger",
+                    },
+                    key=f"editor_{mock_edit_key}",
+                    alt="Editable question-by-question audit of wrong attempts for tagging mistake reasons",
+                )
+                submitted = st.form_submit_button(
+                    "Apply mistake tags & recalculate",
+                    type="primary",
+                    icon=":material/check:",
+                )
+
+            if submitted:
+                new_overrides: dict[int, dict[str, object]] = {}
+                for _, erow in edited_df.iterrows():
+                    new_overrides[int(erow["question_num"])] = {
+                        "mistake_reason": str(erow["user_mistake_reason"]),
+                        "difficulty": str(erow["difficulty"]),
+                        "time_spent_sec": float(erow["time_spent_sec"]),
+                        "answer_changes": int(erow["answer_changes"]),
+                    }
+                st.session_state["mistake_overrides"][mock_edit_key] = new_overrides
+                st.rerun()
+
+            st.download_button(
+                "Download enriched mock CSV",
+                data=mock_df.to_csv(index=False).encode("utf-8"),
+                file_name=f"gate_mock_{selected_mock_id}_tagged.csv",
+                mime="text/csv",
+                icon=":material/download:",
             )
 
 elif view == "Progress & fatigue":
