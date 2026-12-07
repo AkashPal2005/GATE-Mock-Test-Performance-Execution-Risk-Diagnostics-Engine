@@ -226,27 +226,54 @@ if view == "Mock autopsy":
             st.subheader("Execution risk triggers (marks lost)", anchor=False)
             trig_df = diag["trigger_breakdown"]
             if not trig_df.empty:
+                short_map = {
+                    "End-of-Test Rush (150-180 min)": "Late Rush (150m+)",
+                    "Impulsive Speeding (<50% exp. time)": "Fast / Rushed",
+                    "Second-Guessing / Calculation Slip": "Calculation / Slip",
+                    "Answer Switching": "Option Switch",
+                    "Unit / % vs Decimal Slip": "% vs Decimal",
+                    "Marked Wrong Option (Known Answer)": "Wrong Option",
+                    "Misread Keyword (NOT/EXCEPT)": "Misread Keyword",
+                    "Calculation / Sign Slip": "Sign / Calc Slip",
+                }
+                trig_plot_df = trig_df.copy()
+                trig_plot_df["short_trigger"] = trig_plot_df["trigger"].map(
+                    lambda t: short_map.get(str(t), str(t)[:18])
+                )
                 st.echarts_chart(
                     {
                         "tooltip": {"trigger": "axis"},
-                        "dataset": {"source": trig_df},
-                        "xAxis": {"type": "value", "name": "Marks lost"},
-                        "yAxis": {
-                            "type": "category",
-                            "inverse": True,
-                            "axisLabel": {"interval": 0},
+                        "dataset": {
+                            "source": trig_plot_df[["short_trigger", "marks_lost", "count"]]
                         },
-                        "grid": {"containLabel": True, "left": 12, "right": 24, "top": 16, "bottom": 32},
+                        "xAxis": {
+                            "type": "category",
+                            "axisLabel": {"interval": 0, "rotate": 15},
+                        },
+                        "yAxis": {"type": "value", "name": "Marks lost"},
+                        "grid": {"containLabel": True, "left": 12, "right": 16, "top": 28, "bottom": 12},
                         "series": [
                             {
                                 "type": "bar",
-                                "encode": {"x": "marks_lost", "y": "trigger"},
-                                "label": {"show": True, "position": "right"},
+                                "name": "Marks lost",
+                                "barMaxWidth": 48,
+                                "encode": {"x": "short_trigger", "y": "marks_lost"},
+                                "label": {"show": True, "position": "top"},
                             }
                         ],
                     },
-                    height=max(220, 60 + 44 * len(trig_df)),
-                    alt="Horizontal bar chart of marks lost per behavioral execution risk trigger",
+                    height=260,
+                    alt="Vertical bar chart showing marks lost for each execution risk trigger",
+                )
+                st.dataframe(
+                    trig_df,
+                    hide_index=True,
+                    column_config={
+                        "trigger": "Mistake trigger",
+                        "count": "Questions",
+                        "marks_lost": st.column_config.NumberColumn("Marks lost", format="%.2f"),
+                    },
+                    alt="Table of execution risk triggers, question counts, and marks lost",
                 )
             else:
                 if diag.get("is_summary_report"):
