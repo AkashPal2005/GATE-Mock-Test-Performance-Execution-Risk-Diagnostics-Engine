@@ -661,7 +661,50 @@ def _try_parse_summary_report_pdf(
 
     df, _ = normalize_attempts_dataframe(pd.DataFrame(records))
 
-    # Store summary-level report metadata for diagnostics
+    # Aggregate per-canonical-subject stats (e.g. Data Structures + Programming -> DS_Prog)
+    subject_stats: dict[str, dict[str, float]] = {}
+    for r in subject_rows:
+        canon = str(r["subject"])
+        entry = subject_stats.setdefault(
+            canon,
+            {
+                "score_got": 0.0,
+                "score_max": 0.0,
+                "attempted": 0.0,
+                "total_qs": 0.0,
+                "correct": 0.0,
+                "wrong": 0.0,
+                "time_spent_sec": 0.0,
+                "time_budget_sec": 0.0,
+                "skipped_marks_left": 0.0,
+            },
+        )
+        pos_marks = round(float(r["score_got"]) + float(r["neg_thirds"]) / 3.0)
+        # Reconstruct exact wrong max marks used above
+        rem_t = int(r["neg_thirds"])
+        w_rem = int(r["wrong"])
+        w_max = 0.0
+        while rem_t >= 2 and w_rem > 0:
+            w_max += 2.0
+            rem_t -= 2
+            w_rem -= 1
+        while rem_t >= 1 and w_rem > 0:
+            w_max += 1.0
+            rem_t -= 1
+            w_rem -= 1
+        w_max += w_rem * 2.0
+        skipped_m = max(0.0, float(r["score_max"]) - pos_marks - w_max)
+
+        entry["score_got"] += float(r["score_got"])
+        entry["score_max"] += float(r["score_max"])
+        entry["attempted"] += float(r["attempted"])
+        entry["total_qs"] += float(r["total_qs"])
+        entry["correct"] += float(r["correct"])
+        entry["wrong"] += float(r["wrong"])
+        entry["time_spent_sec"] += float(r["time_spent_sec"])
+        entry["time_budget_sec"] += float(r["time_budget_sec"])
+        entry["skipped_marks_left"] += skipped_m
+
     over_budget = [
         f"{r['raw_subject']} ({int(r['time_spent_sec']//60)}m vs {int(r['time_budget_sec']//60)}m budget)"
         for r in subject_rows
@@ -673,6 +716,7 @@ def _try_parse_summary_report_pdf(
         "unattempted_time_sec": _parse_mmss_to_sec(unatt_time_match.group(1)) if unatt_time_match else None,
         "unattempted_count": int(unatt_count_match.group(1)) if unatt_count_match else None,
         "over_budget_subjects": over_budget,
+        "subject_stats": subject_stats,
     }
 
     reported_txt = f"{df.attrs['summary_report_meta']['reported_score']:.2f}/100"

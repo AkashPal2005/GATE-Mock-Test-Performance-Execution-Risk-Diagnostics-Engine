@@ -178,7 +178,17 @@ def test_examgoal_summary_report_pdf_exact_score(tmp_path: Path) -> None:
 
     assert diag["actual_marks"] == 55.67
     assert diag["wrong_count"] == 10
+    assert "pace_pct" in diag["flagged_questions"].columns
     assert any("Time Leak Alert" in r for r in diag["action_rules"])
+    assert any("Attempt Coverage Opportunity" in r for r in diag["action_rules"])
+
+    overview = diag["subject_overview"]
+    assert len(overview) == 11
+    math_row = overview[overview["subject"] == "EnggMath"].iloc[0]
+    ga_row = overview[overview["subject"] == "GA"].iloc[0]
+    assert math_row["skipped_marks_left"] == 9.0
+    assert ga_row["skipped_marks_left"] == 5.0
+    assert math_row["recommendation"] == "Increase Attempt Coverage"
 
 
 def test_examgoal_table_and_split_lines_pdf() -> None:

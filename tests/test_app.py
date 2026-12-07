@@ -15,9 +15,8 @@ def test_streamlit_app_renders_all_views() -> None:
     assert len(at.metric) >= 4
 
     # Switch segmented control across the other two views
-    seg = at.segmented_control[0]
-    seg.set_value("Progress & fatigue").run()
+    at.segmented_control[0].set_value("Progress & fatigue").run()
     assert not at.exception
 
-    seg.set_value("Model insights").run()
+    at.segmented_control[0].set_value("Model insights").run()
     assert not at.exception

@@ -140,6 +140,7 @@ def diagnose_mock_test(
     wrong_df = df[wrong_mask].copy()
 
     if len(wrong_df) > 0:
+        wrong_df["pace_pct"] = np.round(wrong_df["time_ratio"] * 100.0, 1)
         clf_cols = CLF_NUMERIC_FEATURES + CLF_CATEGORICAL_FEATURES
         probs = classifier_pipeline.predict_proba(wrong_df[clf_cols])[:, 1]
         wrong_df["silly_prob"] = np.round(probs, 3)
@@ -157,6 +158,7 @@ def diagnose_mock_test(
         else:
             wrong_df["user_mistake_reason"] = "Auto (ML Estimate)"
     else:
+        wrong_df["pace_pct"] = pd.Series(dtype=float)
         wrong_df["silly_prob"] = pd.Series(dtype=float)
         wrong_df["predicted_silly"] = pd.Series(dtype=int)
         wrong_df["primary_trigger"] = pd.Series(dtype=str)
@@ -217,6 +219,7 @@ def diagnose_mock_test(
         "q_type",
         "difficulty",
         "time_spent_sec",
+        "pace_pct",
         "test_minute",
         "answer_changes",
         "trap_type",
@@ -236,6 +239,79 @@ def diagnose_mock_test(
 
     summary_meta = mock_attempts_df.attrs.get("summary_report_meta")
     is_summary_report = isinstance(summary_meta, dict)
+    subject_stats_meta = summary_meta.get("subject_stats", {}) if is_summary_report else {}
+
+    # Full per-subject overview (Accuracy %, Time vs Budget, Skipped Marks Left, Execution vs Concept)
+    overview_rows: list[dict[str, Any]] = []
+    wrong_by_subj = {s: g for s, g in wrong_df.groupby("subject")}
+    for subj, grp in df.groupby("subject"):
+        att_grp = grp[grp["attempted"] == 1]
+        unatt_grp = grp[grp["attempted"] == 0]
+        w_grp = wrong_by_subj.get(subj)
+
+        s_lost = float(w_grp.loc[w_grp["predicted_silly"] == 1, "marks_lost_opportunity"].sum()) if w_grp is not None else 0.0
+        c_lost = float(w_grp.loc[w_grp["predicted_silly"] == 0, "marks_lost_opportunity"].sum()) if w_grp is not None else 0.0
+        wrong_cnt = int(len(w_grp)) if w_grp is not None else 0
+
+        if subj in subject_stats_meta:
+            st_meta = subject_stats_meta[subj]
+            att_cnt = int(st_meta["attempted"])
+            tot_cnt = int(st_meta["total_qs"])
+            acc_pct = round(100.0 * st_meta["correct"] / max(1, att_cnt), 1)
+            spent_min = int(round(st_meta["time_spent_sec"] / 60.0))
+            budget_min = int(round(st_meta["time_budget_sec"] / 60.0))
+            time_str = f"{spent_min}m / {budget_min}m"
+            skipped_marks = round(float(st_meta["skipped_marks_left"]), 2)
+        else:
+            att_cnt = int(len(att_grp))
+            tot_cnt = int(len(grp))
+            acc_pct = round(100.0 * float(att_grp["is_correct"].mean()), 1) if att_cnt > 0 else 0.0
+            spent_min = int(round(float(grp["time_spent_sec"].sum()) / 60.0))
+            time_str = f"{spent_min}m"
+            skipped_marks = round(float(unatt_grp["max_marks"].sum()), 2)
+
+        if wrong_cnt == 0 and skipped_marks >= 4.0 and acc_pct >= 85.0:
+            focus = "Increase Attempt Coverage"
+        elif wrong_cnt > 0 and s_lost > c_lost:
+            focus = "Execution Discipline"
+        elif c_lost > 0:
+            focus = "Concept Revision"
+        elif skipped_marks >= 4.0:
+            focus = "Attempt Coverage"
+        else:
+            focus = "Strong"
+
+        overview_rows.append(
+            {
+                "subject": subj,
+                "attempted_str": f"{att_cnt}/{tot_cnt}",
+                "accuracy_pct": acc_pct,
+                "time_vs_budget": time_str,
+                "wrong_count": wrong_cnt,
+                "silly_marks_lost": round(s_lost, 2),
+                "conceptual_marks_lost": round(c_lost, 2),
+                "skipped_marks_left": skipped_marks,
+                "recommendation": focus,
+            }
+        )
+
+    subject_overview = pd.DataFrame(overview_rows)
+    if not subject_overview.empty:
+        subject_overview = subject_overview.sort_values(
+            ["skipped_marks_left", "silly_marks_lost", "conceptual_marks_lost"],
+            ascending=False,
+        ).reset_index(drop=True)
+
+        cov_opps = subject_overview[
+            (subject_overview["accuracy_pct"] >= 85.0)
+            & (subject_overview["skipped_marks_left"] >= 4.0)
+        ]
+        if not cov_opps.empty:
+            top_cov = cov_opps.iloc[0]
+            rules.append(
+                f"Attempt Coverage Opportunity: In {top_cov['subject']} ({top_cov['accuracy_pct']:.0f}% accuracy, {top_cov['time_vs_budget']}), you left {top_cov['skipped_marks_left']:.1f} marks unattempted — aim for 2-3 more attempts next mock."
+            )
+
     if is_summary_report:
         unatt_sec = summary_meta.get("unattempted_time_sec")
         unatt_cnt = summary_meta.get("unattempted_count")
@@ -267,6 +343,7 @@ def diagnose_mock_test(
         "predicted_silly_count": int(len(silly_df)),
         "trigger_breakdown": trigger_df,
         "subject_breakdown": subject_df,
+        "subject_overview": subject_overview,
         "flagged_questions": flagged_questions,
         "action_rules": rules,
         "is_summary_report": is_summary_report,

@@ -196,9 +196,9 @@ if view == "Mock autopsy":
             chart_type="line",
         )
         st.metric(
-            "Predicted silly mistakes",
+            "Flagged execution risks",
             f"{diag['predicted_silly_count']} / {diag['wrong_count']} wrong",
-            f"Gate score ~{diag['predicted_gate_score_potential']:.0f} potential",
+            f"GATE ~{diag['predicted_gate_score_potential']:.0f} potential",
             border=True,
         )
         reg_val = (
@@ -223,7 +223,7 @@ if view == "Mock autopsy":
     col_left, col_right = st.columns(2)
     with col_left:
         with st.container(border=True):
-            st.subheader("Silly mistake triggers (marks lost)", anchor=False)
+            st.subheader("Execution risk triggers (marks lost)", anchor=False)
             trig_df = diag["trigger_breakdown"]
             if not trig_df.empty:
                 st.echarts_chart(
@@ -246,7 +246,7 @@ if view == "Mock autopsy":
                         ],
                     },
                     height=max(220, 60 + 44 * len(trig_df)),
-                    alt="Horizontal bar chart of marks lost per behavioral silly mistake trigger",
+                    alt="Horizontal bar chart of marks lost per behavioral execution risk trigger",
                 )
             else:
                 if diag.get("is_summary_report"):
@@ -256,72 +256,109 @@ if view == "Mock autopsy":
                         title="No automatic behavioral triggers in summary PDF",
                     )
                 else:
-                    st.success("No silly mistakes flagged at the current probability threshold.")
+                    st.success("No execution risks flagged at the current probability threshold.")
 
     with col_right:
         with st.container(border=True):
-            st.subheader("Subject execution vs. concept loss", anchor=False)
-            subj_df = diag["subject_breakdown"]
-            if not subj_df.empty:
+            with st.container(horizontal=True, vertical_alignment="center"):
+                st.subheader("Subject loss & skipped potential", anchor=False)
+                show_skipped = st.toggle(
+                    "Include skipped marks",
+                    value=True,
+                )
+            if show_skipped and not diag["subject_overview"].empty:
+                chart_df = diag["subject_overview"][
+                    [
+                        "subject",
+                        "silly_marks_lost",
+                        "conceptual_marks_lost",
+                        "skipped_marks_left",
+                    ]
+                ]
+                series_cfg = [
+                    {
+                        "type": "bar",
+                        "name": "Execution risk",
+                        "stack": "loss",
+                        "encode": {"x": "subject", "y": "silly_marks_lost"},
+                    },
+                    {
+                        "type": "bar",
+                        "name": "Conceptual gap",
+                        "stack": "loss",
+                        "encode": {"x": "subject", "y": "conceptual_marks_lost"},
+                    },
+                    {
+                        "type": "bar",
+                        "name": "Skipped marks left",
+                        "stack": "loss",
+                        "encode": {"x": "subject", "y": "skipped_marks_left"},
+                    },
+                ]
+            else:
+                chart_df = diag["subject_breakdown"][
+                    ["subject", "silly_marks_lost", "conceptual_marks_lost"]
+                ]
+                series_cfg = [
+                    {
+                        "type": "bar",
+                        "name": "Execution risk",
+                        "stack": "loss",
+                        "encode": {"x": "subject", "y": "silly_marks_lost"},
+                    },
+                    {
+                        "type": "bar",
+                        "name": "Conceptual gap",
+                        "stack": "loss",
+                        "encode": {"x": "subject", "y": "conceptual_marks_lost"},
+                    },
+                ]
+
+            if not chart_df.empty:
                 st.echarts_chart(
                     {
                         "legend": {},
                         "tooltip": {"trigger": "axis"},
-                        "dataset": {
-                            "source": subj_df[
-                                ["subject", "silly_marks_lost", "conceptual_marks_lost"]
-                            ]
-                        },
+                        "dataset": {"source": chart_df},
                         "xAxis": {
                             "type": "category",
-                            "axisLabel": {"interval": 0, "rotate": 20},
+                            "axisLabel": {"interval": 0, "rotate": 25},
                         },
-                        "yAxis": {"type": "value", "name": "Marks lost"},
+                        "yAxis": {"type": "value", "name": "Marks"},
                         "grid": {"containLabel": True, "left": 12, "right": 16, "top": 36, "bottom": 12},
-                        "series": [
-                            {
-                                "type": "bar",
-                                "name": "Silly (execution)",
-                                "stack": "loss",
-                                "encode": {"x": "subject", "y": "silly_marks_lost"},
-                            },
-                            {
-                                "type": "bar",
-                                "name": "Conceptual gap",
-                                "stack": "loss",
-                                "encode": {"x": "subject", "y": "conceptual_marks_lost"},
-                            },
-                        ],
+                        "series": series_cfg,
                     },
-                    height=300,
-                    alt="Stacked bar chart comparing silly vs conceptual marks lost by subject",
+                    height=310,
+                    alt="Stacked bar chart comparing execution risk, conceptual loss, and skipped marks left across subjects",
                 )
             else:
                 st.info("No wrong attempts recorded in this mock test.")
 
-    # Subject recommendation table + Question-level audit
+    # Subject diagnostic summary (all subjects: Accuracy, Time vs Budget, Skipped Marks, Exec vs Concept)
     with st.container(border=True):
         st.subheader("Subject diagnostic summary", anchor=False)
-        if not diag["subject_breakdown"].empty:
+        if not diag["subject_overview"].empty:
             st.dataframe(
-                diag["subject_breakdown"],
+                diag["subject_overview"],
                 hide_index=True,
                 column_config={
                     "subject": "Subject",
+                    "attempted_str": "Attempted",
+                    "accuracy_pct": st.column_config.NumberColumn("Accuracy %", format="%.1f%%"),
+                    "time_vs_budget": "Time / Budget",
                     "wrong_count": "Wrong Qs",
-                    "silly_count": "Silly Qs",
-                    "conceptual_count": "Conceptual Qs",
-                    "silly_marks_lost": st.column_config.NumberColumn("Silly marks lost", format="%.2f"),
-                    "conceptual_marks_lost": st.column_config.NumberColumn("Conceptual marks lost", format="%.2f"),
+                    "silly_marks_lost": st.column_config.NumberColumn("Exec. loss", format="%.2f"),
+                    "conceptual_marks_lost": st.column_config.NumberColumn("Concept loss", format="%.2f"),
+                    "skipped_marks_left": st.column_config.NumberColumn("Skipped marks", format="%.2f"),
                     "recommendation": "Focus area",
                 },
-                alt="Subject-level breakdown of silly versus conceptual marks lost and recommended focus",
+                alt="All-subject summary showing accuracy, pacing vs budget, execution vs conceptual loss, and skipped marks left",
             )
 
     with st.container(border=True):
         st.subheader("Question-level error audit", anchor=False)
         st.caption(
-            "Edit **Mistake reason**, **Difficulty**, **Time (s)**, or **Switches** on any wrong question and click **Apply mistake tags** to recalculate silly mistake triggers and recoverable marks."
+            "Edit **Mistake reason**, **Difficulty**, or **Time (s)** on any wrong question and click **Apply mistake tags & recalculate**."
         )
         q_df = (
             diag["flagged_questions"]
@@ -331,38 +368,66 @@ if view == "Mock autopsy":
         )
         if not q_df.empty:
             q_df["classification"] = q_df["predicted_silly"].map(
-                {1: "Silly mistake", 0: "Conceptual gap"}
+                {1: "Execution error", 0: "Conceptual gap"}
             )
-            display_cols = [
-                "question_num",
-                "subject",
-                "q_type",
-                "user_mistake_reason",
-                "difficulty",
-                "time_spent_sec",
-                "test_minute",
-                "answer_changes",
-                "marks_lost_opportunity",
-                "silly_prob",
-                "classification",
-                "primary_trigger",
-            ]
+            if diag.get("is_summary_report"):
+                display_cols = [
+                    "question_num",
+                    "subject",
+                    "q_type",
+                    "user_mistake_reason",
+                    "difficulty",
+                    "time_spent_sec",
+                    "pace_pct",
+                    "marks_lost_opportunity",
+                    "silly_prob",
+                    "classification",
+                    "primary_trigger",
+                ]
+                disabled_cols = [
+                    "question_num",
+                    "subject",
+                    "q_type",
+                    "pace_pct",
+                    "marks_lost_opportunity",
+                    "silly_prob",
+                    "classification",
+                    "primary_trigger",
+                ]
+            else:
+                display_cols = [
+                    "question_num",
+                    "subject",
+                    "q_type",
+                    "user_mistake_reason",
+                    "difficulty",
+                    "time_spent_sec",
+                    "pace_pct",
+                    "test_minute",
+                    "answer_changes",
+                    "marks_lost_opportunity",
+                    "silly_prob",
+                    "classification",
+                    "primary_trigger",
+                ]
+                disabled_cols = [
+                    "question_num",
+                    "subject",
+                    "q_type",
+                    "pace_pct",
+                    "test_minute",
+                    "marks_lost_opportunity",
+                    "silly_prob",
+                    "classification",
+                    "primary_trigger",
+                ]
             editor_df = q_df[display_cols].copy()
 
             with st.form(key=f"audit_form_{mock_edit_key}"):
                 edited_df = st.data_editor(
                     editor_df,
                     hide_index=True,
-                    disabled=[
-                        "question_num",
-                        "subject",
-                        "q_type",
-                        "test_minute",
-                        "marks_lost_opportunity",
-                        "silly_prob",
-                        "classification",
-                        "primary_trigger",
-                    ],
+                    disabled=disabled_cols,
                     column_config={
                         "question_num": st.column_config.NumberColumn("Q#", pinned=True),
                         "subject": "Subject",
@@ -380,6 +445,9 @@ if view == "Mock autopsy":
                         "time_spent_sec": st.column_config.NumberColumn(
                             "Time (s)", min_value=1.0, max_value=900.0, format="%.1f"
                         ),
+                        "pace_pct": st.column_config.NumberColumn(
+                            "Pace vs Exp (%)", format="%.0f%%"
+                        ),
                         "test_minute": st.column_config.NumberColumn("Test min", format="%.1f"),
                         "answer_changes": st.column_config.NumberColumn(
                             "Switches", min_value=0, max_value=10, step=1
@@ -388,7 +456,7 @@ if view == "Mock autopsy":
                             "Marks lost", format="%.2f"
                         ),
                         "silly_prob": st.column_config.ProgressColumn(
-                            "Silly probability", min_value=0.0, max_value=1.0, format="%.2f"
+                            "Execution risk", min_value=0.0, max_value=1.0, format="%.2f"
                         ),
                         "classification": "Classification",
                         "primary_trigger": "Likely trigger",
@@ -405,12 +473,14 @@ if view == "Mock autopsy":
             if submitted:
                 new_overrides: dict[int, dict[str, object]] = {}
                 for _, erow in edited_df.iterrows():
-                    new_overrides[int(erow["question_num"])] = {
+                    override_entry: dict[str, object] = {
                         "mistake_reason": str(erow["user_mistake_reason"]),
                         "difficulty": str(erow["difficulty"]),
                         "time_spent_sec": float(erow["time_spent_sec"]),
-                        "answer_changes": int(erow["answer_changes"]),
                     }
+                    if "answer_changes" in edited_df.columns:
+                        override_entry["answer_changes"] = int(erow["answer_changes"])
+                    new_overrides[int(erow["question_num"])] = override_entry
                 st.session_state["mistake_overrides"][mock_edit_key] = new_overrides
                 st.rerun()
 
