@@ -71,13 +71,13 @@ def aggregate_mock_summary(attempts_df: pd.DataFrame) -> pd.DataFrame:
         actual_marks = float(grp["marks_awarded"].sum())
         neg_lost = float(wrong["neg_penalty"].sum())
 
-        if "is_silly_mistake" in grp.columns:
-            silly_wrong = wrong[wrong["is_silly_mistake"] == 1]
-            recoverable_marks = float(silly_wrong["marks_lost_opportunity"].sum())
-            silly_count = int(len(silly_wrong))
+        if "is_execution_error" in grp.columns:
+            exec_wrong = wrong[wrong["is_execution_error"] == 1]
+            recoverable_marks = float(exec_wrong["marks_lost_opportunity"].sum())
+            exec_error_count = int(len(exec_wrong))
         else:
             recoverable_marks = 0.0
-            silly_count = 0
+            exec_error_count = 0
 
         potential_marks = min(100.0, actual_marks + recoverable_marks)
 
@@ -130,7 +130,7 @@ def aggregate_mock_summary(attempts_df: pd.DataFrame) -> pd.DataFrame:
                 ),
                 "avg_rolling_topic_acc": float(attempted["rolling_topic_acc"].mean()),
                 "avg_time_spent_sec": float(attempted["time_spent_sec"].mean()),
-                "silly_mistake_count": silly_count,
+                "execution_error_count": exec_error_count,
                 "actual_marks": round(actual_marks, 4),
                 "recoverable_marks": round(recoverable_marks, 4),
                 "potential_marks": round(potential_marks, 4),

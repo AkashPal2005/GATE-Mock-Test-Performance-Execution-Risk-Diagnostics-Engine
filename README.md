@@ -1,9 +1,9 @@
-# GATE Mock Test Performance & "Silly Mistake" Diagnostics Engine
+# GATE Mock Test Performance & Execution-Risk Diagnostics Engine
 
 An end-to-end machine learning project built to align with **CampusX — 100 Days of Machine Learning (Lectures 1–75+)** and tailored for **GATE aspirants**.
 
 It answers two questions after every mock test:
-1. **Why did I lose marks?** (`LogisticRegression` question-level classifier separating *Silly Mistakes* from *Conceptual Gaps*, with Confusion Matrix, Precision, Recall, and F1 evaluation)
+1. **Why did I lose marks?** (`LogisticRegression` question-level classifier separating *Preventable Execution Errors* from *Conceptual Gaps*, with Confusion Matrix, Precision, Recall, and F1 evaluation)
 2. **What is my true conceptual potential and which habit costs me the most marks?** (`Ridge` / `Lasso` / `ElasticNet` regression predicting `recoverable_marks` from mock-level pacing and behavior)
 
 ---

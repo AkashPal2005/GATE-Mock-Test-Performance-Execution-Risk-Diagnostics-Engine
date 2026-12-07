@@ -39,7 +39,7 @@ def test_end_to_end_training_and_diagnostics(tmp_path: Path) -> None:
     assert report["classification"]["logistic"]["f1"] > 0.55
     assert report["regression"]["ridge"]["r2"] > 0.45
 
-    clf = joblib.load(tmp_path / "models" / "silly_mistake_classifier.joblib")
+    clf = joblib.load(tmp_path / "models" / "execution_risk_classifier.joblib")
     reg = joblib.load(tmp_path / "models" / "recoverable_marks_regressor.joblib")
 
     import pandas as pd
@@ -68,5 +68,5 @@ def test_end_to_end_training_and_diagnostics(tmp_path: Path) -> None:
         assert "Marked Wrong Option (Known Answer)" in triggers
         assert not tagged_diag["trigger_subject_breakdown"].empty
         assert "subjects" in tagged_diag["trigger_breakdown"].columns
-        assert tagged_diag["predicted_silly_count"] >= 2
+        assert tagged_diag["predicted_execution_error_count"] >= 2
 

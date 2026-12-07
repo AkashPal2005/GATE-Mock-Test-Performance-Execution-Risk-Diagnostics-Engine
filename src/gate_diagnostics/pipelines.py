@@ -41,7 +41,7 @@ def build_classifier_preprocessor() -> ColumnTransformer:
 
 
 def build_classifier_pipeline(model_type: str = "logistic") -> Pipeline:
-    """Build a full preprocessing + classification Pipeline for silly mistake detection."""
+    """Build a full preprocessing + classification Pipeline for execution-risk detection."""
     estimators = {
         "logistic": LogisticRegression(
             class_weight="balanced",

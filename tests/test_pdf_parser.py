@@ -35,7 +35,7 @@ def test_tabular_pdf_roundtrip_and_diagnostics(tmp_path: Path) -> None:
     assert isinstance(inferred, list)
 
     train_and_evaluate(tmp_path, n_mocks=30, seed=42)
-    clf = joblib.load(tmp_path / "models" / "silly_mistake_classifier.joblib")
+    clf = joblib.load(tmp_path / "models" / "execution_risk_classifier.joblib")
     reg = joblib.load(tmp_path / "models" / "recoverable_marks_regressor.joblib")
 
     diag = diagnose_mock_test(parsed_df, clf, reg)
@@ -172,7 +172,7 @@ def test_examgoal_summary_report_pdf_exact_score(tmp_path: Path) -> None:
     assert any("55.67/100" in n for n in notes)
 
     train_and_evaluate(tmp_path, n_mocks=30, seed=42)
-    clf = joblib.load(tmp_path / "models" / "silly_mistake_classifier.joblib")
+    clf = joblib.load(tmp_path / "models" / "execution_risk_classifier.joblib")
     reg = joblib.load(tmp_path / "models" / "recoverable_marks_regressor.joblib")
     diag = diagnose_mock_test(parsed_df, clf, reg)
 

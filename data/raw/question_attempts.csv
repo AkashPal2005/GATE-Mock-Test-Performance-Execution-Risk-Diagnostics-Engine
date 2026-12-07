@@ -1,4 +1,4 @@
-mock_id,question_num,subject,q_type,difficulty,attempted,is_correct,marks_awarded,max_marks,neg_penalty,time_spent_sec,test_minute,answer_changes,revisit_count,rolling_topic_acc,trap_type,is_silly_mistake
+mock_id,question_num,subject,q_type,difficulty,attempted,is_correct,marks_awarded,max_marks,neg_penalty,time_spent_sec,test_minute,answer_changes,revisit_count,rolling_topic_acc,trap_type,is_execution_error
 1,51,TOC,MCQ_2M,Medium,0,0,0.0,2.0,0.6666666666666666,,3.9,0,0,0.607,None,0
 1,30,Algo,NAT_2M,Easy,1,1,2.0,2.0,0.0,136.5,7.7,0,0,0.754,None,0
 1,45,CN,MCQ_2M,Medium,1,1,2.0,2.0,0.6666666666666666,165.1,12.8,0,0,0.668,None,0

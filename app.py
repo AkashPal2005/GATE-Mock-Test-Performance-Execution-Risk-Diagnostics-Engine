@@ -1,4 +1,4 @@
-"""Streamlit dashboard for GATE Mock Test Performance & Silly Mistake Diagnostics."""
+"""Streamlit dashboard for GATE Mock Test Performance & Execution-Risk Diagnostics."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ from gate_diagnostics.pdf_parser import build_sample_mock_pdf, load_uploaded_moc
 from gate_diagnostics.train import train_and_evaluate
 
 st.set_page_config(
-    page_title="GATE Mock Test & Silly Mistake Diagnostics",
+    page_title="GATE Mock Test & Execution-Risk Diagnostics",
     page_icon=":material/analytics:",
     layout="wide",
 )
@@ -36,7 +36,7 @@ st.set_page_config(
 @st.cache_resource
 def load_models() -> tuple[object, object, dict]:
     models_dir = ROOT / "models"
-    clf_path = models_dir / "silly_mistake_classifier.joblib"
+    clf_path = models_dir / "execution_risk_classifier.joblib"
     reg_path = models_dir / "recoverable_marks_regressor.joblib"
     report_path = models_dir / "metrics_report.json"
 
@@ -111,12 +111,12 @@ with st.sidebar:
     )
 
     prob_threshold = st.slider(
-        "Silly mistake probability threshold",
+        "Execution risk probability threshold",
         min_value=0.15,
         max_value=0.80,
         step=0.05,
         key="prob_threshold",
-        help="Lower threshold catches more silly mistakes (higher recall); higher threshold is stricter (higher precision).",
+        help="Lower threshold catches more execution errors (higher recall); higher threshold is stricter (higher precision).",
     )
     if is_summary_upload:
         st.caption(
@@ -149,7 +149,7 @@ with st.sidebar:
         st.rerun()
 
 # Title & navigation
-st.title("GATE mock test & silly mistake diagnostics", anchor=False)
+st.title("GATE mock test & execution-risk diagnostics", anchor=False)
 st.caption(
     "Separates preventable execution errors from conceptual gaps using Logistic Regression and Ridge/ElasticNet pipelines."
 )
@@ -197,7 +197,7 @@ if view == "Mock autopsy":
         )
         st.metric(
             "Flagged execution risks",
-            f"{diag['predicted_silly_count']} / {diag['wrong_count']} wrong",
+            f"{diag['predicted_execution_error_count']} / {diag['wrong_count']} wrong",
             f"GATE ~{diag['predicted_gate_score_potential']:.0f} potential",
             border=True,
         )
@@ -319,7 +319,7 @@ if view == "Mock autopsy":
                 chart_df = diag["subject_overview"][
                     [
                         "subject",
-                        "silly_marks_lost",
+                        "execution_marks_lost",
                         "conceptual_marks_lost",
                         "skipped_marks_left",
                     ]
@@ -329,7 +329,7 @@ if view == "Mock autopsy":
                         "type": "bar",
                         "name": "Execution risk",
                         "stack": "loss",
-                        "encode": {"x": "subject", "y": "silly_marks_lost"},
+                        "encode": {"x": "subject", "y": "execution_marks_lost"},
                     },
                     {
                         "type": "bar",
@@ -346,14 +346,14 @@ if view == "Mock autopsy":
                 ]
             else:
                 chart_df = diag["subject_breakdown"][
-                    ["subject", "silly_marks_lost", "conceptual_marks_lost"]
+                    ["subject", "execution_marks_lost", "conceptual_marks_lost"]
                 ]
                 series_cfg = [
                     {
                         "type": "bar",
                         "name": "Execution risk",
                         "stack": "loss",
-                        "encode": {"x": "subject", "y": "silly_marks_lost"},
+                        "encode": {"x": "subject", "y": "execution_marks_lost"},
                     },
                     {
                         "type": "bar",
@@ -401,7 +401,7 @@ if view == "Mock autopsy":
                     "accuracy_pct": st.column_config.NumberColumn("Accuracy %", format="%.1f%%"),
                     "time_vs_budget": "Time / Budget",
                     "wrong_count": "Wrong Qs",
-                    "silly_marks_lost": st.column_config.NumberColumn("Exec. loss", format="%.2f"),
+                    "execution_marks_lost": st.column_config.NumberColumn("Exec. loss", format="%.2f"),
                     "conceptual_marks_lost": st.column_config.NumberColumn("Concept loss", format="%.2f"),
                     "skipped_marks_left": st.column_config.NumberColumn("Skipped marks", format="%.2f"),
                     "recommendation": "Focus area",
@@ -421,7 +421,7 @@ if view == "Mock autopsy":
             .reset_index(drop=True)
         )
         if not q_df.empty:
-            q_df["classification"] = q_df["predicted_silly"].map(
+            q_df["classification"] = q_df["predicted_execution_error"].map(
                 {1: "Execution error", 0: "Conceptual gap"}
             )
             if diag.get("is_summary_report"):
@@ -434,7 +434,7 @@ if view == "Mock autopsy":
                     "time_spent_sec",
                     "pace_pct",
                     "marks_lost_opportunity",
-                    "silly_prob",
+                    "execution_risk_prob",
                     "classification",
                     "primary_trigger",
                 ]
@@ -444,7 +444,7 @@ if view == "Mock autopsy":
                     "q_type",
                     "pace_pct",
                     "marks_lost_opportunity",
-                    "silly_prob",
+                    "execution_risk_prob",
                     "classification",
                     "primary_trigger",
                 ]
@@ -460,7 +460,7 @@ if view == "Mock autopsy":
                     "test_minute",
                     "answer_changes",
                     "marks_lost_opportunity",
-                    "silly_prob",
+                    "execution_risk_prob",
                     "classification",
                     "primary_trigger",
                 ]
@@ -471,7 +471,7 @@ if view == "Mock autopsy":
                     "pace_pct",
                     "test_minute",
                     "marks_lost_opportunity",
-                    "silly_prob",
+                    "execution_risk_prob",
                     "classification",
                     "primary_trigger",
                 ]
@@ -509,7 +509,7 @@ if view == "Mock autopsy":
                         "marks_lost_opportunity": st.column_config.NumberColumn(
                             "Marks lost", format="%.2f"
                         ),
-                        "silly_prob": st.column_config.ProgressColumn(
+                        "execution_risk_prob": st.column_config.ProgressColumn(
                             "Execution risk", min_value=0.0, max_value=1.0, format="%.2f"
                         ),
                         "classification": "Classification",
@@ -580,12 +580,12 @@ elif view == "Progress & fatigue":
         )
 
     with st.container(border=True):
-        st.subheader("Fatigue curve: silly mistake rate across the 180-minute exam", anchor=False)
+        st.subheader("Fatigue curve: execution-error rate across the 180-minute exam", anchor=False)
         eng_df = engineer_question_features(active_attempts_df)
         wrong_all = eng_df[(eng_df["attempted"] == 1) & (eng_df["is_correct"] == 0)].copy()
-        if "is_silly_mistake" not in wrong_all.columns and len(wrong_all) > 0:
+        if "is_execution_error" not in wrong_all.columns and len(wrong_all) > 0:
             clf_cols = CLF_NUMERIC_FEATURES + CLF_CATEGORICAL_FEATURES
-            wrong_all["is_silly_mistake"] = (
+            wrong_all["is_execution_error"] = (
                 clf_pipe.predict_proba(wrong_all[clf_cols])[:, 1] >= prob_threshold
             ).astype(int)
         wrong_all["time_window"] = pd.cut(
@@ -596,7 +596,7 @@ elif view == "Progress & fatigue":
         fatigue_df = (
             wrong_all.groupby("time_window", observed=False, as_index=False)
             .agg(
-                silly_rate=("is_silly_mistake", "mean"),
+                execution_error_rate=("is_execution_error", "mean"),
                 wrong_count=("question_num", "count"),
             )
         )
@@ -604,7 +604,7 @@ elif view == "Progress & fatigue":
         st.echarts_chart(
             {
                 "tooltip": {"trigger": "axis"},
-                "dataset": {"source": fatigue_df[["time_window", "silly_rate"]]},
+                "dataset": {"source": fatigue_df[["time_window", "execution_error_rate"]]},
                 "xAxis": {
                     "type": "category",
                     "axisLabel": {"interval": 0},
@@ -613,13 +613,13 @@ elif view == "Progress & fatigue":
                 "series": [
                     {
                         "type": "bar",
-                        "name": "Silly mistake share",
-                        "encode": {"x": "time_window", "y": "silly_rate"},
+                        "name": "Execution error share",
+                        "encode": {"x": "time_window", "y": "execution_error_rate"},
                     }
                 ],
             },
             height=300,
-            alt="Bar chart showing silly mistake rate rising in the final 150-180 minute window",
+            alt="Bar chart showing execution error rate rising in the final 150-180 minute window",
         )
 
 else:
@@ -630,15 +630,15 @@ else:
         st.metric("Question rows", ds["total_question_rows"], border=True)
         st.metric("Wrong attempt rows", ds["wrong_attempts_rows"], border=True)
         st.metric(
-            "Silly mistake rate",
-            f"{ds['silly_mistake_rate_in_wrong'] * 100:.1f}%",
+            "Execution error rate",
+            f"{ds['execution_error_rate_in_wrong'] * 100:.1f}%",
             border=True,
         )
 
     col_a, col_b = st.columns(2)
     with col_a:
         with st.container(border=True):
-            st.markdown("**Classification benchmark (Silly vs. Conceptual)**")
+            st.markdown("**Classification benchmark (Execution Error vs. Conceptual Gap)**")
             clf_table = (
                 pd.DataFrame(metrics_report["classification"])
                 .T[["accuracy", "precision", "recall", "f1", "roc_auc", "cv_f1_mean"]]
@@ -654,8 +654,8 @@ else:
             cm = metrics_report["classification"]["logistic"]["confusion_matrix"]
             cm_df = pd.DataFrame(
                 cm,
-                index=["Actual Conceptual (0)", "Actual Silly (1)"],
-                columns=["Pred Conceptual (0)", "Pred Silly (1)"],
+                index=["Actual Conceptual (0)", "Actual Execution Error (1)"],
+                columns=["Pred Conceptual (0)", "Pred Execution Error (1)"],
             )
             st.caption("Logistic Regression confusion matrix (holdout mocks):")
             st.table(cm_df, border="horizontal", width="content", alt="Confusion matrix for Logistic Regression")
@@ -678,7 +678,7 @@ else:
             weights_df = pd.DataFrame(
                 metrics_report["classification"]["logistic"]["top_features"]
             )
-            st.caption("Top Logistic Regression weights driving silly mistake probability:")
+            st.caption("Top Logistic Regression weights driving execution-risk probability:")
             st.echarts_chart(
                 {
                     "tooltip": {"trigger": "axis"},

@@ -77,7 +77,7 @@ def train_and_evaluate(
     if len(summaries_df) == 0:
         summaries_df = aggregate_mock_summary(attempts_df)
 
-    # 1. Question-level Silly Mistake Classifier (wrong attempted questions only)
+    # 1. Question-level Execution-Risk Classifier (wrong attempted questions only)
     engineered_df = engineer_question_features(attempts_df)
     wrong_df = engineered_df[
         (engineered_df["attempted"] == 1) & (engineered_df["is_correct"] == 0)
@@ -85,7 +85,7 @@ def train_and_evaluate(
 
     clf_features = CLF_NUMERIC_FEATURES + CLF_CATEGORICAL_FEATURES
     X_clf = wrong_df[clf_features]
-    y_clf = wrong_df["is_silly_mistake"].astype(int)
+    y_clf = wrong_df["is_execution_error"].astype(int)
     groups = wrong_df["mock_id"]
 
     gss = GroupShuffleSplit(n_splits=1, test_size=0.25, random_state=seed)
@@ -122,7 +122,7 @@ def train_and_evaluate(
     # Fit primary Logistic Regression pipeline on full wrong_df for deployment
     primary_clf = build_classifier_pipeline("logistic")
     primary_clf.fit(X_clf, y_clf)
-    joblib.dump(primary_clf, models_dir / "silly_mistake_classifier.joblib")
+    joblib.dump(primary_clf, models_dir / "execution_risk_classifier.joblib")
 
     # 2. Mock-level Recoverable Marks Regressor
     X_reg = summaries_df[REG_NUMERIC_FEATURES]
@@ -157,7 +157,7 @@ def train_and_evaluate(
             "n_mocks": int(summaries_df["mock_id"].nunique()),
             "total_question_rows": int(len(attempts_df)),
             "wrong_attempts_rows": int(len(wrong_df)),
-            "silly_mistake_rate_in_wrong": round(float(y_clf.mean()), 4),
+            "execution_error_rate_in_wrong": round(float(y_clf.mean()), 4),
         },
         "classification": clf_results,
         "regression": reg_results,

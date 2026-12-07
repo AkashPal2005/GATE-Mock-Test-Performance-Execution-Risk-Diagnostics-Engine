@@ -74,37 +74,37 @@ MISTAKE_REASON_MAP: dict[str, dict[str, object]] = {
     "Unit / % vs Decimal Slip": {
         "trap_type": "Unit_Conversion",
         "difficulty": "Easy",
-        "is_silly": 1,
+        "is_execution_error": 1,
         "trigger": "Unit / % vs Decimal Slip",
     },
     "Marked Wrong Option (Known Answer)": {
         "trap_type": "Option_Order_Confusion",
         "answer_changes": 1,
         "difficulty": "Easy",
-        "is_silly": 1,
+        "is_execution_error": 1,
         "trigger": "Marked Wrong Option (Known Answer)",
     },
     "Misread NOT / EXCEPT": {
         "trap_type": "Negation_NOT_EXCEPT",
         "difficulty": "Easy",
-        "is_silly": 1,
+        "is_execution_error": 1,
         "trigger": "Misread Keyword (NOT/EXCEPT)",
     },
     "Calculation / Sign Error": {
         "trap_type": "Sign_Error",
         "difficulty": "Easy",
-        "is_silly": 1,
+        "is_execution_error": 1,
         "trigger": "Calculation / Sign Slip",
     },
     "Late-Exam Rush (150+ min)": {
         "test_minute": 165.0,
         "time_spent_sec": 40.0,
-        "is_silly": 1,
+        "is_execution_error": 1,
         "trigger": "End-of-Test Rush (150-180 min)",
     },
     "True Conceptual Gap": {
         "difficulty": "Hard",
-        "is_silly": 0,
+        "is_execution_error": 0,
         "trigger": "Conceptual Gap (User Tagged)",
     },
 }

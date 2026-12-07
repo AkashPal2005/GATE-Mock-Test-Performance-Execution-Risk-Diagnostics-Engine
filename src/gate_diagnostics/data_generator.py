@@ -149,7 +149,7 @@ def generate_synthetic_gate_data(
                         "revisit_count": int(rng.random() < 0.15),
                         "rolling_topic_acc": round(topic_acc, 3),
                         "trap_type": "None",
-                        "is_silly_mistake": 0,
+                        "is_execution_error": 0,
                     }
                 )
                 continue
@@ -184,8 +184,8 @@ def generate_synthetic_gate_data(
             )
             concept_ok = rng.random() < p_concept_ok
 
-            # Silly mistake probability *given* the student actually knew the concept
-            silly_logit = (
+            # Execution error probability *given* the student actually knew the concept
+            exec_error_logit = (
                 -3.05
                 + 1.65 * (1.0 if in_rush else 0.0)
                 + 1.65 * (1.0 if time_spent < 0.48 * exp_time else 0.0)
@@ -195,19 +195,19 @@ def generate_synthetic_gate_data(
                 + 0.40 * (topic_acc - 0.65)
                 + 0.85 * (mock_rush_tendency - 0.45)
             )
-            p_silly_if_known = _sigmoid(silly_logit)
+            p_exec_error_if_known = _sigmoid(exec_error_logit)
 
             if concept_ok:
-                if rng.random() < p_silly_if_known:
+                if rng.random() < p_exec_error_if_known:
                     is_correct = 0
-                    is_silly_mistake = 1
+                    is_execution_error = 1
                 else:
                     is_correct = 1
-                    is_silly_mistake = 0
+                    is_execution_error = 0
             else:
                 is_correct = 0
                 # Small realistic label noise (~4%)
-                is_silly_mistake = int(rng.random() < 0.04)
+                is_execution_error = int(rng.random() < 0.04)
 
             if is_correct == 1:
                 marks_awarded = max_marks
@@ -232,7 +232,7 @@ def generate_synthetic_gate_data(
                     "revisit_count": revisit_count,
                     "rolling_topic_acc": round(topic_acc, 3),
                     "trap_type": trap_type if trap_type in TRAP_TYPES else "None",
-                    "is_silly_mistake": is_silly_mistake,
+                    "is_execution_error": is_execution_error,
                 }
             )
 

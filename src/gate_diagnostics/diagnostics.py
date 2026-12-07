@@ -109,7 +109,7 @@ def _generate_action_rules(trigger_df: pd.DataFrame, subject_df: pd.DataFrame) -
         if not exec_subjs.empty:
             top_subj = exec_subjs.iloc[0]
             rules.append(
-                f"{top_subj['subject']} is an execution leak ({top_subj['silly_marks_lost']:.2f} silly marks lost vs {top_subj['conceptual_marks_lost']:.2f} conceptual) — slow down rather than re-reading theory."
+                f"{top_subj['subject']} is an execution leak ({top_subj['execution_marks_lost']:.2f} execution marks lost vs {top_subj['conceptual_marks_lost']:.2f} conceptual) — slow down rather than re-reading theory."
             )
         concept_subjs = subject_df[subject_df["recommendation"] == "Concept Revision"]
         if not concept_subjs.empty:
@@ -129,7 +129,7 @@ def diagnose_mock_test(
     regressor_pipeline: Any | None = None,
     threshold: float = 0.5,
 ) -> dict[str, Any]:
-    """Run full silly-mistake and score-recovery diagnostics on one mock test."""
+    """Run full execution-risk and score-recovery diagnostics on one mock test."""
     df = engineer_question_features(mock_attempts_df)
     summary_df = aggregate_mock_summary(df)
     if summary_df.empty:
@@ -143,30 +143,30 @@ def diagnose_mock_test(
         wrong_df["pace_pct"] = np.round(wrong_df["time_ratio"] * 100.0, 1)
         clf_cols = CLF_NUMERIC_FEATURES + CLF_CATEGORICAL_FEATURES
         probs = classifier_pipeline.predict_proba(wrong_df[clf_cols])[:, 1]
-        wrong_df["silly_prob"] = np.round(probs, 3)
-        wrong_df["predicted_silly"] = (probs >= threshold).astype(int)
+        wrong_df["execution_risk_prob"] = np.round(probs, 3)
+        wrong_df["predicted_execution_error"] = (probs >= threshold).astype(int)
         wrong_df["primary_trigger"] = wrong_df.apply(_primary_trigger, axis=1)
 
         if "user_mistake_reason" in wrong_df.columns:
             for idx, row in wrong_df.iterrows():
                 reason = str(row.get("user_mistake_reason") or "Auto (ML Estimate)")
                 spec = MISTAKE_REASON_MAP.get(reason, {})
-                if "is_silly" in spec:
-                    wrong_df.at[idx, "predicted_silly"] = int(spec["is_silly"])
+                if "is_execution_error" in spec:
+                    wrong_df.at[idx, "predicted_execution_error"] = int(spec["is_execution_error"])
                 if "trigger" in spec:
                     wrong_df.at[idx, "primary_trigger"] = str(spec["trigger"])
         else:
             wrong_df["user_mistake_reason"] = "Auto (ML Estimate)"
     else:
         wrong_df["pace_pct"] = pd.Series(dtype=float)
-        wrong_df["silly_prob"] = pd.Series(dtype=float)
-        wrong_df["predicted_silly"] = pd.Series(dtype=int)
+        wrong_df["execution_risk_prob"] = pd.Series(dtype=float)
+        wrong_df["predicted_execution_error"] = pd.Series(dtype=int)
         wrong_df["primary_trigger"] = pd.Series(dtype=str)
         wrong_df["user_mistake_reason"] = pd.Series(dtype=str)
 
-    silly_df = wrong_df[wrong_df["predicted_silly"] == 1]
+    exec_err_df = wrong_df[wrong_df["predicted_execution_error"] == 1]
     actual_marks = float(summary_row["actual_marks"])
-    clf_recoverable = float(silly_df["marks_lost_opportunity"].sum())
+    clf_recoverable = float(exec_err_df["marks_lost_opportunity"].sum())
     potential_marks = min(100.0, actual_marks + clf_recoverable)
 
     reg_recoverable: float | None = None
@@ -175,9 +175,9 @@ def diagnose_mock_test(
         reg_recoverable = max(0.0, round(reg_pred, 2))
 
     # Trigger breakdown (overall + by subject)
-    if len(silly_df) > 0:
+    if len(exec_err_df) > 0:
         trigger_df = (
-            silly_df.groupby("primary_trigger", as_index=False)
+            exec_err_df.groupby("primary_trigger", as_index=False)
             .agg(
                 count=("question_num", "count"),
                 marks_lost=("marks_lost_opportunity", "sum"),
@@ -189,7 +189,7 @@ def diagnose_mock_test(
         trigger_df["marks_lost"] = trigger_df["marks_lost"].round(2)
 
         trigger_subject_df = (
-            silly_df.groupby(["primary_trigger", "subject"], as_index=False)
+            exec_err_df.groupby(["primary_trigger", "subject"], as_index=False)
             .agg(
                 count=("question_num", "count"),
                 marks_lost=("marks_lost_opportunity", "sum"),
@@ -212,16 +212,20 @@ def diagnose_mock_test(
     # Subject-level Execution vs Concept matrix
     subj_rows: list[dict[str, Any]] = []
     for subj, grp in wrong_df.groupby("subject"):
-        s_lost = float(grp.loc[grp["predicted_silly"] == 1, "marks_lost_opportunity"].sum())
-        c_lost = float(grp.loc[grp["predicted_silly"] == 0, "marks_lost_opportunity"].sum())
-        rec = "Execution Discipline" if s_lost > c_lost else "Concept Revision"
+        exec_lost = float(
+            grp.loc[grp["predicted_execution_error"] == 1, "marks_lost_opportunity"].sum()
+        )
+        c_lost = float(
+            grp.loc[grp["predicted_execution_error"] == 0, "marks_lost_opportunity"].sum()
+        )
+        rec = "Execution Discipline" if exec_lost > c_lost else "Concept Revision"
         subj_rows.append(
             {
                 "subject": subj,
                 "wrong_count": int(len(grp)),
-                "silly_count": int((grp["predicted_silly"] == 1).sum()),
-                "conceptual_count": int((grp["predicted_silly"] == 0).sum()),
-                "silly_marks_lost": round(s_lost, 2),
+                "execution_error_count": int((grp["predicted_execution_error"] == 1).sum()),
+                "conceptual_count": int((grp["predicted_execution_error"] == 0).sum()),
+                "execution_marks_lost": round(exec_lost, 2),
                 "conceptual_marks_lost": round(c_lost, 2),
                 "recommendation": rec,
             }
@@ -229,7 +233,7 @@ def diagnose_mock_test(
     subject_df = pd.DataFrame(subj_rows)
     if not subject_df.empty:
         subject_df = subject_df.sort_values(
-            ["silly_marks_lost", "conceptual_marks_lost"], ascending=False
+            ["execution_marks_lost", "conceptual_marks_lost"], ascending=False
         ).reset_index(drop=True)
 
     flagged_cols = [
@@ -243,14 +247,17 @@ def diagnose_mock_test(
         "answer_changes",
         "trap_type",
         "marks_lost_opportunity",
-        "silly_prob",
-        "predicted_silly",
+        "execution_risk_prob",
+        "predicted_execution_error",
         "user_mistake_reason",
         "primary_trigger",
     ]
     flagged_questions = (
         wrong_df[flagged_cols]
-        .sort_values(["predicted_silly", "silly_prob", "marks_lost_opportunity"], ascending=False)
+        .sort_values(
+            ["predicted_execution_error", "execution_risk_prob", "marks_lost_opportunity"],
+            ascending=False,
+        )
         .reset_index(drop=True)
     )
 
@@ -268,8 +275,16 @@ def diagnose_mock_test(
         unatt_grp = grp[grp["attempted"] == 0]
         w_grp = wrong_by_subj.get(subj)
 
-        s_lost = float(w_grp.loc[w_grp["predicted_silly"] == 1, "marks_lost_opportunity"].sum()) if w_grp is not None else 0.0
-        c_lost = float(w_grp.loc[w_grp["predicted_silly"] == 0, "marks_lost_opportunity"].sum()) if w_grp is not None else 0.0
+        exec_lost = (
+            float(w_grp.loc[w_grp["predicted_execution_error"] == 1, "marks_lost_opportunity"].sum())
+            if w_grp is not None
+            else 0.0
+        )
+        c_lost = (
+            float(w_grp.loc[w_grp["predicted_execution_error"] == 0, "marks_lost_opportunity"].sum())
+            if w_grp is not None
+            else 0.0
+        )
         wrong_cnt = int(len(w_grp)) if w_grp is not None else 0
 
         if subj in subject_stats_meta:
@@ -291,7 +306,7 @@ def diagnose_mock_test(
 
         if wrong_cnt == 0 and skipped_marks >= 4.0 and acc_pct >= 85.0:
             focus = "Increase Attempt Coverage"
-        elif wrong_cnt > 0 and s_lost > c_lost:
+        elif wrong_cnt > 0 and exec_lost > c_lost:
             focus = "Execution Discipline"
         elif c_lost > 0:
             focus = "Concept Revision"
@@ -307,7 +322,7 @@ def diagnose_mock_test(
                 "accuracy_pct": acc_pct,
                 "time_vs_budget": time_str,
                 "wrong_count": wrong_cnt,
-                "silly_marks_lost": round(s_lost, 2),
+                "execution_marks_lost": round(exec_lost, 2),
                 "conceptual_marks_lost": round(c_lost, 2),
                 "skipped_marks_left": skipped_marks,
                 "recommendation": focus,
@@ -317,7 +332,7 @@ def diagnose_mock_test(
     subject_overview = pd.DataFrame(overview_rows)
     if not subject_overview.empty:
         subject_overview = subject_overview.sort_values(
-            ["skipped_marks_left", "silly_marks_lost", "conceptual_marks_lost"],
+            ["skipped_marks_left", "execution_marks_lost", "conceptual_marks_lost"],
             ascending=False,
         ).reset_index(drop=True)
 
@@ -359,7 +374,7 @@ def diagnose_mock_test(
             float(np.clip(350.0 + potential_marks * 7.2, 0, 1000)), 1
         ),
         "wrong_count": int(len(wrong_df)),
-        "predicted_silly_count": int(len(silly_df)),
+        "predicted_execution_error_count": int(len(exec_err_df)),
         "trigger_breakdown": trigger_df,
         "trigger_subject_breakdown": trigger_subject_df,
         "subject_breakdown": subject_df,

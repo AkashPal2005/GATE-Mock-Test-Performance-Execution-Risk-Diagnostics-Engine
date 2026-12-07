@@ -3,7 +3,7 @@
     "n_mocks": 60,
     "total_question_rows": 3900,
     "wrong_attempts_rows": 1521,
-    "silly_mistake_rate_in_wrong": 0.4241
+    "execution_error_rate_in_wrong": 0.4241
   },
   "classification": {
     "logistic": {

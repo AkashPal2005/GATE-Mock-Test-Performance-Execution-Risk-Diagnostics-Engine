@@ -1,7 +1,7 @@
 [project]
 name = "gate-diagnostics-engine"
 version = "0.1.0"
-description = "GATE Mock Test Performance & Silly Mistake Diagnostics Engine"
+description = "GATE Mock Test Performance & Execution-Risk Diagnostics Engine"
 requires-python = ">=3.11"
 
 [tool.pytest.ini_options]
