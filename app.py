@@ -63,6 +63,10 @@ clf_pipe, reg_pipe, metrics_report = load_models()
 default_attempts_df, default_summaries_df = load_default_data()
 if "mistake_overrides" not in st.session_state:
     st.session_state["mistake_overrides"] = {}
+if "prob_threshold" not in st.session_state:
+    st.session_state["prob_threshold"] = 0.50
+if "last_upload_sig" not in st.session_state:
+    st.session_state["last_upload_sig"] = None
 
 # Sidebar controls
 with st.sidebar:
@@ -91,6 +95,14 @@ with st.sidebar:
     else:
         active_attempts_df = default_attempts_df
 
+    is_summary_upload = isinstance(active_attempts_df.attrs.get("summary_report_meta"), dict)
+    current_upload_sig = (
+        f"{uploaded_file.name}:{len(active_attempts_df)}" if uploaded_file is not None else "default"
+    )
+    if st.session_state["last_upload_sig"] != current_upload_sig:
+        st.session_state["last_upload_sig"] = current_upload_sig
+        st.session_state["prob_threshold"] = 0.25 if is_summary_upload else 0.50
+
     available_mocks = sorted(active_attempts_df["mock_id"].unique().tolist())
     selected_mock_id = st.selectbox(
         "Select mock test ID",
@@ -100,12 +112,16 @@ with st.sidebar:
 
     prob_threshold = st.slider(
         "Silly mistake probability threshold",
-        min_value=0.30,
+        min_value=0.15,
         max_value=0.80,
-        value=0.50,
         step=0.05,
+        key="prob_threshold",
         help="Lower threshold catches more silly mistakes (higher recall); higher threshold is stricter (higher precision).",
     )
+    if is_summary_upload:
+        st.caption(
+            "Summary PDF mode: threshold auto-set to 0.25 because ExamGOAL reports omit question timestamps and option switches."
+        )
 
     with st.popover("Sample CSV / PDF formats", icon=":material/download:", width="stretch"):
         sample_mock = default_attempts_df[
