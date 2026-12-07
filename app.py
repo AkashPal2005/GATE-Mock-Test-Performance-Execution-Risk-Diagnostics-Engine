@@ -203,7 +203,11 @@ if view == "Mock autopsy":
                         "tooltip": {"trigger": "axis"},
                         "dataset": {"source": trig_df},
                         "xAxis": {"type": "value", "name": "Marks lost"},
-                        "yAxis": {"type": "category", "inverse": True},
+                        "yAxis": {
+                            "type": "category",
+                            "inverse": True,
+                            "axisLabel": {"interval": 0},
+                        },
                         "grid": {"containLabel": True, "left": 12, "right": 24, "top": 16, "bottom": 32},
                         "series": [
                             {
@@ -233,8 +237,12 @@ if view == "Mock autopsy":
                                 ["subject", "silly_marks_lost", "conceptual_marks_lost"]
                             ]
                         },
-                        "xAxis": {"type": "category"},
+                        "xAxis": {
+                            "type": "category",
+                            "axisLabel": {"interval": 0, "rotate": 20},
+                        },
                         "yAxis": {"type": "value", "name": "Marks lost"},
+                        "grid": {"containLabel": True, "left": 12, "right": 16, "top": 36, "bottom": 12},
                         "series": [
                             {
                                 "type": "bar",
@@ -364,7 +372,10 @@ elif view == "Progress & fatigue":
             {
                 "tooltip": {"trigger": "axis"},
                 "dataset": {"source": fatigue_df[["time_window", "silly_rate"]]},
-                "xAxis": {"type": "category"},
+                "xAxis": {
+                    "type": "category",
+                    "axisLabel": {"interval": 0},
+                },
                 "yAxis": {"type": "value", "axisLabel": {"formatter": "percent"}},
                 "series": [
                     {
