@@ -1,0 +1,363 @@
+{
+  "dataset": {
+    "n_mocks": 60,
+    "total_question_rows": 3900,
+    "wrong_attempts_rows": 1521,
+    "silly_mistake_rate_in_wrong": 0.4241
+  },
+  "classification": {
+    "logistic": {
+      "accuracy": 0.7534,
+      "precision": 0.6936,
+      "recall": 0.7643,
+      "f1": 0.7273,
+      "roc_auc": 0.8126,
+      "cv_f1_mean": 0.6638,
+      "confusion_matrix": [
+        [
+          155,
+          53
+        ],
+        [
+          37,
+          120
+        ]
+      ],
+      "top_features": [
+        {
+          "feature": "difficulty_Hard",
+          "weight": -1.0535
+        },
+        {
+          "feature": "difficulty_Easy",
+          "weight": 0.8914
+        },
+        {
+          "feature": "rush_zone_flag",
+          "weight": 0.5257
+        },
+        {
+          "feature": "answer_changes",
+          "weight": 0.5207
+        },
+        {
+          "feature": "subject_CD",
+          "weight": -0.5107
+        },
+        {
+          "feature": "time_ratio",
+          "weight": -0.5057
+        },
+        {
+          "feature": "time_spent_sec",
+          "weight": 0.3508
+        },
+        {
+          "feature": "has_trap_flag",
+          "weight": 0.3112
+        },
+        {
+          "feature": "subject_GA",
+          "weight": 0.2924
+        },
+        {
+          "feature": "subject_DS_Prog",
+          "weight": -0.2097
+        }
+      ]
+    },
+    "decision_tree": {
+      "accuracy": 0.6822,
+      "precision": 0.5953,
+      "recall": 0.8153,
+      "f1": 0.6882,
+      "roc_auc": 0.7965,
+      "cv_f1_mean": 0.653,
+      "confusion_matrix": [
+        [
+          121,
+          87
+        ],
+        [
+          29,
+          128
+        ]
+      ],
+      "top_features": [
+        {
+          "feature": "confidence_mismatch",
+          "weight": 0.5185
+        },
+        {
+          "feature": "answer_changes",
+          "weight": 0.1684
+        },
+        {
+          "feature": "test_minute",
+          "weight": 0.1378
+        },
+        {
+          "feature": "time_ratio",
+          "weight": 0.094
+        },
+        {
+          "feature": "trap_type_Option_Order_Confusion",
+          "weight": 0.0312
+        },
+        {
+          "feature": "difficulty_Medium",
+          "weight": 0.0162
+        },
+        {
+          "feature": "has_trap_flag",
+          "weight": 0.0135
+        },
+        {
+          "feature": "time_spent_sec",
+          "weight": 0.0102
+        },
+        {
+          "feature": "revisit_count",
+          "weight": 0.0051
+        },
+        {
+          "feature": "rolling_topic_acc",
+          "weight": 0.005
+        }
+      ]
+    },
+    "random_forest": {
+      "accuracy": 0.7342,
+      "precision": 0.6685,
+      "recall": 0.758,
+      "f1": 0.7104,
+      "roc_auc": 0.8074,
+      "cv_f1_mean": 0.6597,
+      "confusion_matrix": [
+        [
+          149,
+          59
+        ],
+        [
+          38,
+          119
+        ]
+      ],
+      "top_features": [
+        {
+          "feature": "confidence_mismatch",
+          "weight": 0.1999
+        },
+        {
+          "feature": "time_ratio",
+          "weight": 0.1026
+        },
+        {
+          "feature": "test_minute",
+          "weight": 0.0889
+        },
+        {
+          "feature": "time_spent_sec",
+          "weight": 0.0859
+        },
+        {
+          "feature": "answer_changes",
+          "weight": 0.0809
+        },
+        {
+          "feature": "difficulty_Easy",
+          "weight": 0.0803
+        },
+        {
+          "feature": "difficulty_Hard",
+          "weight": 0.0789
+        },
+        {
+          "feature": "rolling_topic_acc",
+          "weight": 0.0711
+        },
+        {
+          "feature": "rush_zone_flag",
+          "weight": 0.0366
+        },
+        {
+          "feature": "difficulty_Medium",
+          "weight": 0.0243
+        }
+      ]
+    }
+  },
+  "regression": {
+    "linear": {
+      "mae": 2.9325,
+      "rmse": 3.8167,
+      "r2": 0.823,
+      "cv_r2_mean": 0.201,
+      "top_features": [
+        {
+          "feature": "negative_marks_lost",
+          "weight": 3.1203
+        },
+        {
+          "feature": "fast_wrong_marks",
+          "weight": 2.7305
+        },
+        {
+          "feature": "mcq_accuracy",
+          "weight": 2.5256
+        },
+        {
+          "feature": "wrong_count",
+          "weight": 2.4184
+        },
+        {
+          "feature": "trap_wrong_marks",
+          "weight": 1.4414
+        },
+        {
+          "feature": "avg_rolling_topic_acc",
+          "weight": 1.1422
+        },
+        {
+          "feature": "answer_switch_wrong_marks",
+          "weight": 1.1085
+        },
+        {
+          "feature": "hard_wrong_marks",
+          "weight": -0.7405
+        }
+      ]
+    },
+    "ridge": {
+      "mae": 3.1192,
+      "rmse": 3.7348,
+      "r2": 0.8305,
+      "cv_r2_mean": 0.4173,
+      "top_features": [
+        {
+          "feature": "fast_wrong_marks",
+          "weight": 2.1484
+        },
+        {
+          "feature": "wrong_count",
+          "weight": 1.621
+        },
+        {
+          "feature": "negative_marks_lost",
+          "weight": 1.4763
+        },
+        {
+          "feature": "trap_wrong_marks",
+          "weight": 1.2251
+        },
+        {
+          "feature": "avg_rolling_topic_acc",
+          "weight": 1.1116
+        },
+        {
+          "feature": "any_signal_wrong_marks",
+          "weight": 0.9813
+        },
+        {
+          "feature": "mcq_accuracy",
+          "weight": 0.9565
+        },
+        {
+          "feature": "answer_switch_wrong_marks",
+          "weight": 0.8132
+        }
+      ]
+    },
+    "lasso": {
+      "mae": 3.0358,
+      "rmse": 3.76,
+      "r2": 0.8282,
+      "cv_r2_mean": 0.3181,
+      "top_features": [
+        {
+          "feature": "fast_wrong_marks",
+          "weight": 2.4261
+        },
+        {
+          "feature": "wrong_count",
+          "weight": 1.8299
+        },
+        {
+          "feature": "negative_marks_lost",
+          "weight": 1.6022
+        },
+        {
+          "feature": "trap_wrong_marks",
+          "weight": 1.2325
+        },
+        {
+          "feature": "avg_rolling_topic_acc",
+          "weight": 1.0608
+        },
+        {
+          "feature": "mcq_accuracy",
+          "weight": 0.9578
+        },
+        {
+          "feature": "answer_switch_wrong_marks",
+          "weight": 0.7601
+        },
+        {
+          "feature": "easy_wrong_marks",
+          "weight": 0.6709
+        }
+      ]
+    },
+    "elasticnet": {
+      "mae": 3.0828,
+      "rmse": 3.7372,
+      "r2": 0.8303,
+      "cv_r2_mean": 0.3925,
+      "top_features": [
+        {
+          "feature": "fast_wrong_marks",
+          "weight": 2.1943
+        },
+        {
+          "feature": "wrong_count",
+          "weight": 1.6337
+        },
+        {
+          "feature": "negative_marks_lost",
+          "weight": 1.3923
+        },
+        {
+          "feature": "trap_wrong_marks",
+          "weight": 1.1852
+        },
+        {
+          "feature": "avg_rolling_topic_acc",
+          "weight": 1.0694
+        },
+        {
+          "feature": "any_signal_wrong_marks",
+          "weight": 1.005
+        },
+        {
+          "feature": "mcq_accuracy",
+          "weight": 0.7901
+        },
+        {
+          "feature": "answer_switch_wrong_marks",
+          "weight": 0.7496
+        }
+      ]
+    },
+    "poly_ridge": {
+      "mae": 4.7265,
+      "rmse": 5.5289,
+      "r2": 0.6286,
+      "cv_r2_mean": 0.4087,
+      "top_features": []
+    }
+  },
+  "primary_models": {
+    "classifier": "logistic",
+    "regressor": "ridge"
+  }
+}

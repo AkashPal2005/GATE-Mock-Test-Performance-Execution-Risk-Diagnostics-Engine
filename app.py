@@ -1,0 +1,415 @@
+"""Streamlit dashboard for GATE Mock Test Performance & Silly Mistake Diagnostics."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+
+import joblib
+import pandas as pd
+import streamlit as st
+
+ROOT = Path(__file__).resolve().parent
+SRC_DIR = ROOT / "src"
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
+
+from gate_diagnostics.diagnostics import diagnose_mock_test
+from gate_diagnostics.features import engineer_question_features
+from gate_diagnostics.train import train_and_evaluate
+
+st.set_page_config(
+    page_title="GATE Mock Test & Silly Mistake Diagnostics",
+    page_icon=":material/analytics:",
+    layout="wide",
+)
+
+
+@st.cache_resource
+def load_models() -> tuple[object, object, dict]:
+    models_dir = ROOT / "models"
+    clf_path = models_dir / "silly_mistake_classifier.joblib"
+    reg_path = models_dir / "recoverable_marks_regressor.joblib"
+    report_path = models_dir / "metrics_report.json"
+
+    if not clf_path.exists() or not reg_path.exists() or not report_path.exists():
+        train_and_evaluate(ROOT)
+
+    clf = joblib.load(clf_path)
+    reg = joblib.load(reg_path)
+    report = json.loads(report_path.read_text(encoding="utf-8"))
+    return clf, reg, report
+
+
+@st.cache_data
+def load_default_data() -> tuple[pd.DataFrame, pd.DataFrame]:
+    raw_dir = ROOT / "data" / "raw"
+    attempts_path = raw_dir / "question_attempts.csv"
+    summaries_path = raw_dir / "mock_summaries.csv"
+    if not attempts_path.exists() or not summaries_path.exists():
+        train_and_evaluate(ROOT)
+    return pd.read_csv(attempts_path), pd.read_csv(summaries_path)
+
+
+clf_pipe, reg_pipe, metrics_report = load_models()
+default_attempts_df, default_summaries_df = load_default_data()
+
+# Sidebar controls
+with st.sidebar:
+    st.header("Mock test controls", anchor=False)
+    uploaded_file = st.file_uploader(
+        "Upload mock attempt CSV",
+        type=["csv"],
+        help="Optional: upload your own 65-question mock log following the README schema.",
+    )
+
+    if uploaded_file is not None:
+        active_attempts_df = pd.read_csv(uploaded_file)
+        st.success("Loaded uploaded mock log.", icon=":material/check_circle:")
+    else:
+        active_attempts_df = default_attempts_df
+
+    available_mocks = sorted(active_attempts_df["mock_id"].unique().tolist())
+    selected_mock_id = st.selectbox(
+        "Select mock test ID",
+        options=available_mocks,
+        index=len(available_mocks) - 1,
+    )
+
+    prob_threshold = st.slider(
+        "Silly mistake probability threshold",
+        min_value=0.30,
+        max_value=0.80,
+        value=0.50,
+        step=0.05,
+        help="Lower threshold catches more silly mistakes (higher recall); higher threshold is stricter (higher precision).",
+    )
+
+    if st.button("Retrain models on raw data", icon=":material/refresh:", width="stretch"):
+        load_models.clear()
+        load_default_data.clear()
+        train_and_evaluate(ROOT)
+        st.rerun()
+
+# Title & navigation
+st.title("GATE mock test & silly mistake diagnostics", anchor=False)
+st.caption(
+    "Separates preventable execution errors from conceptual gaps using Logistic Regression and Ridge/ElasticNet pipelines."
+)
+
+view = st.segmented_control(
+    "Dashboard section",
+    options=["Mock autopsy", "Progress & fatigue", "Model insights"],
+    default="Mock autopsy",
+    required=True,
+    label_visibility="collapsed",
+)
+
+if view == "Mock autopsy":
+    mock_df = active_attempts_df[active_attempts_df["mock_id"] == selected_mock_id].copy()
+    diag = diagnose_mock_test(
+        mock_df,
+        classifier_pipeline=clf_pipe,
+        regressor_pipeline=reg_pipe,
+        threshold=prob_threshold,
+    )
+
+    # KPI Row
+    with st.container(horizontal=True):
+        st.metric(
+            "Actual marks",
+            f"{diag['actual_marks']:.2f} / 100",
+            f"GATE ~{diag['predicted_gate_score_actual']:.0f}",
+            border=True,
+            chart_data=default_summaries_df["actual_marks"].tail(12).tolist(),
+            chart_type="line",
+        )
+        st.metric(
+            "Conceptual potential",
+            f"{diag['potential_marks']:.2f} / 100",
+            f"+{diag['recoverable_marks_clf']:.2f} recoverable",
+            border=True,
+            chart_data=default_summaries_df["potential_marks"].tail(12).tolist(),
+            chart_type="line",
+        )
+        st.metric(
+            "Predicted silly mistakes",
+            f"{diag['predicted_silly_count']} / {diag['wrong_count']} wrong",
+            f"Gate score ~{diag['predicted_gate_score_potential']:.0f} potential",
+            border=True,
+        )
+        reg_val = (
+            f"{diag['recoverable_marks_reg']:.2f} marks"
+            if diag["recoverable_marks_reg"] is not None
+            else "N/A"
+        )
+        st.metric(
+            "Ridge recoverable estimate",
+            reg_val,
+            "Test-level regression check",
+            border=True,
+        )
+
+    # Action rules card
+    with st.container(border=True):
+        st.subheader("Next-mock action checklist", anchor=False)
+        for rule in diag["action_rules"]:
+            st.info(rule, icon=":material/tips_and_updates:")
+
+    # Charts row
+    col_left, col_right = st.columns(2)
+    with col_left:
+        with st.container(border=True):
+            st.subheader("Silly mistake triggers (marks lost)", anchor=False)
+            trig_df = diag["trigger_breakdown"]
+            if not trig_df.empty:
+                st.echarts_chart(
+                    {
+                        "tooltip": {"trigger": "axis"},
+                        "dataset": {"source": trig_df},
+                        "xAxis": {"type": "value", "name": "Marks lost"},
+                        "yAxis": {"type": "category", "inverse": True},
+                        "grid": {"containLabel": True, "left": 12, "right": 24, "top": 16, "bottom": 32},
+                        "series": [
+                            {
+                                "type": "bar",
+                                "encode": {"x": "marks_lost", "y": "trigger"},
+                                "label": {"show": True, "position": "right"},
+                            }
+                        ],
+                    },
+                    height=max(220, 60 + 44 * len(trig_df)),
+                    alt="Horizontal bar chart of marks lost per behavioral silly mistake trigger",
+                )
+            else:
+                st.success("No silly mistakes flagged at the current probability threshold.")
+
+    with col_right:
+        with st.container(border=True):
+            st.subheader("Subject execution vs. concept loss", anchor=False)
+            subj_df = diag["subject_breakdown"]
+            if not subj_df.empty:
+                st.echarts_chart(
+                    {
+                        "legend": {},
+                        "tooltip": {"trigger": "axis"},
+                        "dataset": {
+                            "source": subj_df[
+                                ["subject", "silly_marks_lost", "conceptual_marks_lost"]
+                            ]
+                        },
+                        "xAxis": {"type": "category"},
+                        "yAxis": {"type": "value", "name": "Marks lost"},
+                        "series": [
+                            {
+                                "type": "bar",
+                                "name": "Silly (execution)",
+                                "stack": "loss",
+                                "encode": {"x": "subject", "y": "silly_marks_lost"},
+                            },
+                            {
+                                "type": "bar",
+                                "name": "Conceptual gap",
+                                "stack": "loss",
+                                "encode": {"x": "subject", "y": "conceptual_marks_lost"},
+                            },
+                        ],
+                    },
+                    height=300,
+                    alt="Stacked bar chart comparing silly vs conceptual marks lost by subject",
+                )
+            else:
+                st.info("No wrong attempts recorded in this mock test.")
+
+    # Subject recommendation table + Question-level audit
+    with st.container(border=True):
+        st.subheader("Subject diagnostic summary", anchor=False)
+        if not diag["subject_breakdown"].empty:
+            st.dataframe(
+                diag["subject_breakdown"],
+                hide_index=True,
+                column_config={
+                    "subject": "Subject",
+                    "wrong_count": "Wrong Qs",
+                    "silly_count": "Silly Qs",
+                    "conceptual_count": "Conceptual Qs",
+                    "silly_marks_lost": st.column_config.NumberColumn("Silly marks lost", format="%.2f"),
+                    "conceptual_marks_lost": st.column_config.NumberColumn("Conceptual marks lost", format="%.2f"),
+                    "recommendation": "Focus area",
+                },
+                alt="Subject-level breakdown of silly versus conceptual marks lost and recommended focus",
+            )
+
+    with st.container(border=True):
+        st.subheader("Question-level error audit", anchor=False)
+        q_df = diag["flagged_questions"].copy()
+        if not q_df.empty:
+            q_df["classification"] = q_df["predicted_silly"].map(
+                {1: "Silly mistake", 0: "Conceptual gap"}
+            )
+            st.dataframe(
+                q_df,
+                hide_index=True,
+                column_config={
+                    "question_num": "Q#",
+                    "subject": "Subject",
+                    "q_type": "Type",
+                    "difficulty": "Difficulty",
+                    "time_spent_sec": st.column_config.NumberColumn("Time (s)", format="%.1f"),
+                    "test_minute": st.column_config.NumberColumn("Test min", format="%.1f"),
+                    "answer_changes": "Switches",
+                    "trap_type": "Trap",
+                    "marks_lost_opportunity": st.column_config.NumberColumn("Marks lost", format="%.2f"),
+                    "silly_prob": st.column_config.ProgressColumn(
+                        "Silly probability", min_value=0.0, max_value=1.0, format="%.2f"
+                    ),
+                    "predicted_silly": None,
+                    "classification": "Classification",
+                    "primary_trigger": "Likely trigger",
+                },
+                alt="Question-by-question audit of wrong attempts sorted by silly mistake probability",
+            )
+
+elif view == "Progress & fatigue":
+    with st.container(border=True):
+        st.subheader("Actual vs. conceptual potential marks across mocks", anchor=False)
+        trend_df = default_summaries_df[
+            ["mock_id", "actual_marks", "potential_marks", "recoverable_marks"]
+        ].copy()
+        trend_df["mock_label"] = "M" + trend_df["mock_id"].astype(str)
+        st.echarts_chart(
+            {
+                "legend": {},
+                "tooltip": {"trigger": "axis"},
+                "dataset": {
+                    "source": trend_df[["mock_label", "actual_marks", "potential_marks"]]
+                },
+                "xAxis": {"type": "category"},
+                "yAxis": {"type": "value", "name": "Marks (out of 100)"},
+                "series": [
+                    {
+                        "type": "line",
+                        "name": "Actual marks",
+                        "encode": {"x": "mock_label", "y": "actual_marks"},
+                    },
+                    {
+                        "type": "line",
+                        "name": "Conceptual potential",
+                        "encode": {"x": "mock_label", "y": "potential_marks"},
+                    },
+                ],
+            },
+            height=340,
+            alt="Line chart showing actual marks compared to conceptual potential across mock tests",
+        )
+
+    with st.container(border=True):
+        st.subheader("Fatigue curve: silly mistake rate across the 180-minute exam", anchor=False)
+        eng_df = engineer_question_features(active_attempts_df)
+        wrong_all = eng_df[(eng_df["attempted"] == 1) & (eng_df["is_correct"] == 0)].copy()
+        wrong_all["time_window"] = pd.cut(
+            wrong_all["test_minute"],
+            bins=[0, 45, 90, 135, 150, 180],
+            labels=["0-45 min", "45-90 min", "90-135 min", "135-150 min", "150-180 min"],
+        )
+        fatigue_df = (
+            wrong_all.groupby("time_window", observed=False, as_index=False)
+            .agg(
+                silly_rate=("is_silly_mistake", "mean"),
+                wrong_count=("question_num", "count"),
+            )
+        )
+        fatigue_df["time_window"] = fatigue_df["time_window"].astype(str)
+        st.echarts_chart(
+            {
+                "tooltip": {"trigger": "axis"},
+                "dataset": {"source": fatigue_df[["time_window", "silly_rate"]]},
+                "xAxis": {"type": "category"},
+                "yAxis": {"type": "value", "axisLabel": {"formatter": "percent"}},
+                "series": [
+                    {
+                        "type": "bar",
+                        "name": "Silly mistake share",
+                        "encode": {"x": "time_window", "y": "silly_rate"},
+                    }
+                ],
+            },
+            height=300,
+            alt="Bar chart showing silly mistake rate rising in the final 150-180 minute window",
+        )
+
+else:
+    st.subheader("CampusX ML pipeline benchmark & learned feature weights", anchor=False)
+    ds = metrics_report["dataset"]
+    with st.container(horizontal=True):
+        st.metric("Mocks trained", ds["n_mocks"], border=True)
+        st.metric("Question rows", ds["total_question_rows"], border=True)
+        st.metric("Wrong attempt rows", ds["wrong_attempts_rows"], border=True)
+        st.metric(
+            "Silly mistake rate",
+            f"{ds['silly_mistake_rate_in_wrong'] * 100:.1f}%",
+            border=True,
+        )
+
+    col_a, col_b = st.columns(2)
+    with col_a:
+        with st.container(border=True):
+            st.markdown("**Classification benchmark (Silly vs. Conceptual)**")
+            clf_table = (
+                pd.DataFrame(metrics_report["classification"])
+                .T[["accuracy", "precision", "recall", "f1", "roc_auc", "cv_f1_mean"]]
+                .reset_index()
+                .rename(columns={"index": "model"})
+            )
+            st.dataframe(
+                clf_table,
+                hide_index=True,
+                alt="Comparison of Logistic Regression, Decision Tree, and Random Forest classification metrics",
+            )
+
+            cm = metrics_report["classification"]["logistic"]["confusion_matrix"]
+            cm_df = pd.DataFrame(
+                cm,
+                index=["Actual Conceptual (0)", "Actual Silly (1)"],
+                columns=["Pred Conceptual (0)", "Pred Silly (1)"],
+            )
+            st.caption("Logistic Regression confusion matrix (holdout mocks):")
+            st.table(cm_df, border="horizontal", width="content", alt="Confusion matrix for Logistic Regression")
+
+    with col_b:
+        with st.container(border=True):
+            st.markdown("**Regression benchmark (Recoverable marks)**")
+            reg_table = (
+                pd.DataFrame(metrics_report["regression"])
+                .T[["mae", "rmse", "r2", "cv_r2_mean"]]
+                .reset_index()
+                .rename(columns={"index": "model"})
+            )
+            st.dataframe(
+                reg_table,
+                hide_index=True,
+                alt="Comparison of Linear, Ridge, Lasso, ElasticNet, and Polynomial Ridge regression metrics",
+            )
+
+            weights_df = pd.DataFrame(
+                metrics_report["classification"]["logistic"]["top_features"]
+            )
+            st.caption("Top Logistic Regression weights driving silly mistake probability:")
+            st.echarts_chart(
+                {
+                    "tooltip": {"trigger": "axis"},
+                    "dataset": {"source": weights_df},
+                    "xAxis": {"type": "value"},
+                    "yAxis": {"type": "category", "inverse": True},
+                    "grid": {"containLabel": True, "left": 12, "right": 24, "top": 16, "bottom": 24},
+                    "series": [
+                        {
+                            "type": "bar",
+                            "encode": {"x": "weight", "y": "feature"},
+                        }
+                    ],
+                },
+                height=max(240, 40 + 26 * len(weights_df)),
+                alt="Horizontal bar chart of top positive and negative Logistic Regression feature weights",
+            )
