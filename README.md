@@ -29,12 +29,13 @@ gate-diagnostics-engine/
 │   └── 01_campusx_walkthrough.ipynb
 ├── src/gate_diagnostics/
 │   ├── constants.py               # Official 65-Q / 100-M GATE pattern & feature schemas
-│   ├── data_generator.py          # Synthetic 45-mock GATE test simulator
+│   ├── data_generator.py          # Synthetic 60-mock GATE test simulator
 │   ├── features.py                # Shared question & mock-level feature engineering
+│   ├── pdf_parser.py              # CSV & PDF (tabular + response-sheet) upload parser
 │   ├── pipelines.py               # ColumnTransformer + Logistic/Tree/RF & Ridge/Lasso/ElasticNet
 │   ├── train.py                   # GroupShuffleSplit + GroupKFold / KFold training & metrics
 │   └── diagnostics.py             # Post-mock report, trigger breakdown & action rules
-├── tests/test_diagnostics.py      # Pytest suite
+├── tests/                         # Pytest unit, PDF parser, & Streamlit AppTest suite
 ├── app.py                         # Interactive Streamlit Diagnostics Dashboard
 └── requirements.txt
 ```
@@ -62,7 +63,9 @@ gate-diagnostics-engine/
 
 ---
 
-## Using Your Own Mock Test Logs
+## Using Your Own Mock Test Logs (CSV or PDF)
 
-Upload any CSV in the Streamlit sidebar with these columns (65 rows per mock):
-`mock_id, question_num, subject, q_type, difficulty, attempted, is_correct, marks_awarded, time_spent_sec, test_minute, answer_changes, revisit_count, rolling_topic_acc, trap_type`
+Upload either a **`.csv`** or a text-based **`.pdf`** in the Streamlit sidebar (you can also download sample CSV/PDF files directly from the sidebar's **Sample CSV / PDF formats** button):
+
+1. **CSV / Tabular PDF:** Columns such as `question_num, subject, q_type, difficulty, attempted, is_correct, marks_awarded, time_spent_sec, test_minute, answer_changes, revisit_count, rolling_topic_acc, trap_type` (common aliases like `Q#`, `Topic`, `Type`, `Marks` are normalized automatically, and optional behavioral fields get sensible defaults).
+2. **GATE Response-Sheet Style PDF:** Text blocks containing `Q.1`, `Question Type : MCQ/MSQ/NAT`, `Status : Answered / Not Answered`, `Chosen Option` vs `Correct Option`, or `Marks`. *(Scanned image-only PDFs are not supported without OCR.)*

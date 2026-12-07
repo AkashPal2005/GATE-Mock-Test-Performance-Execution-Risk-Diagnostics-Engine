@@ -15,8 +15,10 @@ SRC_DIR = ROOT / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
+from gate_diagnostics.constants import CLF_CATEGORICAL_FEATURES, CLF_NUMERIC_FEATURES
 from gate_diagnostics.diagnostics import diagnose_mock_test
 from gate_diagnostics.features import engineer_question_features
+from gate_diagnostics.pdf_parser import build_sample_mock_pdf, load_uploaded_mock_file
 from gate_diagnostics.train import train_and_evaluate
 
 st.set_page_config(
@@ -59,14 +61,26 @@ default_attempts_df, default_summaries_df = load_default_data()
 with st.sidebar:
     st.header("Mock test controls", anchor=False)
     uploaded_file = st.file_uploader(
-        "Upload mock attempt CSV",
-        type=["csv"],
-        help="Optional: upload your own 65-question mock log following the README schema.",
+        "Upload mock attempt log (CSV or PDF)",
+        type=["csv", "pdf"],
+        help="Upload a CSV or text-based PDF (table export or GATE response-sheet format).",
     )
 
+    inferred_columns: list[str] = []
     if uploaded_file is not None:
-        active_attempts_df = pd.read_csv(uploaded_file)
-        st.success("Loaded uploaded mock log.", icon=":material/check_circle:")
+        try:
+            active_attempts_df, inferred_columns = load_uploaded_mock_file(
+                uploaded_file.name, uploaded_file.getvalue()
+            )
+            st.success(
+                f"Loaded {len(active_attempts_df)} rows from {uploaded_file.name}.",
+                icon=":material/check_circle:",
+            )
+            if inferred_columns:
+                st.caption("Defaulted/inferred fields: " + ", ".join(inferred_columns[:6]))
+        except ValueError as exc:
+            st.error(str(exc), title="Could not parse uploaded file")
+            active_attempts_df = default_attempts_df
     else:
         active_attempts_df = default_attempts_df
 
@@ -85,6 +99,25 @@ with st.sidebar:
         step=0.05,
         help="Lower threshold catches more silly mistakes (higher recall); higher threshold is stricter (higher precision).",
     )
+
+    with st.popover("Sample CSV / PDF formats", icon=":material/download:", width="stretch"):
+        sample_mock = default_attempts_df[
+            default_attempts_df["mock_id"] == default_attempts_df["mock_id"].max()
+        ].copy()
+        st.download_button(
+            "Download sample CSV",
+            data=sample_mock.to_csv(index=False).encode("utf-8"),
+            file_name="sample_gate_mock.csv",
+            mime="text/csv",
+            width="stretch",
+        )
+        st.download_button(
+            "Download sample PDF",
+            data=build_sample_mock_pdf(sample_mock),
+            file_name="sample_gate_mock.pdf",
+            mime="application/pdf",
+            width="stretch",
+        )
 
     if st.button("Retrain models on raw data", icon=":material/refresh:", width="stretch"):
         load_models.clear()
@@ -308,6 +341,11 @@ elif view == "Progress & fatigue":
         st.subheader("Fatigue curve: silly mistake rate across the 180-minute exam", anchor=False)
         eng_df = engineer_question_features(active_attempts_df)
         wrong_all = eng_df[(eng_df["attempted"] == 1) & (eng_df["is_correct"] == 0)].copy()
+        if "is_silly_mistake" not in wrong_all.columns and len(wrong_all) > 0:
+            clf_cols = CLF_NUMERIC_FEATURES + CLF_CATEGORICAL_FEATURES
+            wrong_all["is_silly_mistake"] = (
+                clf_pipe.predict_proba(wrong_all[clf_cols])[:, 1] >= prob_threshold
+            ).astype(int)
         wrong_all["time_window"] = pd.cut(
             wrong_all["test_minute"],
             bins=[0, 45, 90, 135, 150, 180],

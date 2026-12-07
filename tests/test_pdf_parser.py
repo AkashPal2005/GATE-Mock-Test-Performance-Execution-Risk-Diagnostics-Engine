@@ -1,0 +1,109 @@
+"""Tests for CSV/PDF mock-test parsing and schema normalization."""
+
+from __future__ import annotations
+
+from pathlib import Path
+import sys
+
+import joblib
+import pandas as pd
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from gate_diagnostics.data_generator import generate_synthetic_gate_data
+from gate_diagnostics.diagnostics import diagnose_mock_test
+from gate_diagnostics.pdf_parser import (
+    build_sample_mock_pdf,
+    load_uploaded_mock_file,
+    normalize_attempts_dataframe,
+)
+from gate_diagnostics.train import train_and_evaluate
+
+
+def test_tabular_pdf_roundtrip_and_diagnostics(tmp_path: Path) -> None:
+    attempts_df, _ = generate_synthetic_gate_data(n_mocks=2, seed=21)
+    one_mock = attempts_df[attempts_df["mock_id"] == 1].copy()
+
+    pdf_bytes = build_sample_mock_pdf(one_mock)
+    parsed_df, inferred = load_uploaded_mock_file("mock_01.pdf", pdf_bytes)
+
+    assert len(parsed_df) == 65
+    assert "mock_id" in parsed_df.columns
+    assert parsed_df["question_num"].nunique() == 65
+    assert isinstance(inferred, list)
+
+    train_and_evaluate(tmp_path, n_mocks=30, seed=42)
+    clf = joblib.load(tmp_path / "models" / "silly_mistake_classifier.joblib")
+    reg = joblib.load(tmp_path / "models" / "recoverable_marks_regressor.joblib")
+
+    diag = diagnose_mock_test(parsed_df, clf, reg)
+    assert diag["wrong_count"] >= 0
+    assert diag["potential_marks"] >= diag["actual_marks"]
+
+
+def test_response_sheet_style_text_pdf() -> None:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=10)
+    lines = [
+        "Q.1",
+        "Subject : OS",
+        "Question Type : MCQ",
+        "Status : Answered",
+        "Chosen Option : A",
+        "Correct Option : B",
+        "Marks : -0.67",
+        "Time : 38s",
+        "Q.2",
+        "Subject : Algo",
+        "Question Type : NAT",
+        "Status : Answered",
+        "Marks : 2.0",
+        "Time : 140s",
+        "Q.3",
+        "Subject : DBMS",
+        "Question Type : MCQ",
+        "Status : Not Answered",
+        "Marks : 0",
+    ]
+    for line in lines:
+        pdf.cell(0, 6, line, new_x="LMARGIN", new_y="NEXT")
+
+    parsed_df, _ = load_uploaded_mock_file("response_sheet.pdf", bytes(pdf.output()))
+    assert len(parsed_df) == 3
+    assert parsed_df.loc[0, "q_type"] == "MCQ_2M"
+    assert parsed_df.loc[0, "is_correct"] == 0
+    assert parsed_df.loc[1, "is_correct"] == 1
+    assert parsed_df.loc[2, "attempted"] == 0
+
+
+def test_csv_alias_normalization() -> None:
+    raw = pd.DataFrame(
+        {
+            "Q#": [1, 2],
+            "Topic": ["Operating Systems", "Algorithms"],
+            "Type": ["MCQ", "NAT"],
+            "Marks": [-0.33, 2.0],
+        }
+    )
+    norm_df, inferred = normalize_attempts_dataframe(raw)
+    assert norm_df.loc[0, "subject"] == "OS"
+    assert norm_df.loc[1, "subject"] == "Algo"
+    assert norm_df.loc[0, "is_correct"] == 0
+    assert norm_df.loc[1, "is_correct"] == 1
+    assert len(inferred) > 0
+
+
+def test_invalid_pdf_raises_helpful_error() -> None:
+    from fpdf import FPDF
+
+    pdf = FPDF()
+    pdf.add_page()
+    pdf.set_font("Helvetica", size=12)
+    pdf.cell(0, 10, "Random document without mock test data")
+    with pytest.raises(ValueError, match="Could not detect"):
+        load_uploaded_mock_file("invalid.pdf", bytes(pdf.output()))
